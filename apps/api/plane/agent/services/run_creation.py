@@ -23,7 +23,7 @@ from django.utils import timezone
 # Module imports
 from plane.agent.services import context_snapshot, run_events
 from plane.agent.services.agent_settings import connection_view, ensure_workspace_agents
-from plane.agent.services.git_connection import binding_availability
+from plane.agent.services.git_connection import binding_availability, primary_binding
 from plane.db.models import (
     Agent,
     AgentConnectionState,
@@ -137,11 +137,7 @@ def create_runs_for_comment(comment, issue, requester):
     if not identifiers:
         return []
     agents = mentioned_agents(issue.workspace_id, identifiers)
-    binding = (
-        ProjectRepositoryBinding.objects.select_related("account", "account__connection")
-        .filter(project_id=issue.project_id)
-        .first()
-    )
+    binding = primary_binding(issue.project_id)
     failure_code, failure_message = repository_problem(binding)
     runs = []
     for agent in agents:
@@ -190,7 +186,9 @@ def create_runs_for_comment(comment, issue, requester):
 
 def mention_candidates(workspace, project_id, query):
     """Agents for the mention picker of a project. Unavailable ones are listed as disabled with a reason."""
-    has_binding = ProjectRepositoryBinding.objects.filter(project_id=project_id, workspace=workspace).exists()
+    has_binding = ProjectRepositoryBinding.objects.filter(
+        project_id=project_id, workspace=workspace, deleted_at__isnull=True
+    ).exists()
     query = (query or "").lower()
     candidates = []
     for agent in ensure_workspace_agents(workspace):

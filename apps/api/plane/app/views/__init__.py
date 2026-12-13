@@ -17,6 +17,11 @@ from .project.invite import (
     ProjectJoinEndpoint,
 )
 
+from .project.repository import (
+    ProjectRepositoriesEndpoint,
+    ProjectRepositoryEndpoint,
+)
+
 from .project.member import (
     ProjectMemberViewSet,
     ProjectMemberUserEndpoint,

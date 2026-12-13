@@ -19,8 +19,6 @@ import type {
 } from "@plane/types";
 import { AgentGitService } from "@/services/agent/git.service";
 
-const MAX_REPOSITORY_PAGES = 50;
-
 export interface IAgentGitStore {
   /** Connections keyed by workspace slug, then provider. `undefined` until fetched. */
   connectionsByWorkspace: Record<string, Partial<Record<TAgentGitProvider, TAgentGitConnection>>>;
@@ -147,16 +145,7 @@ export class AgentGitStore implements IAgentGitStore {
   };
 
   fetchRepositories = async (workspaceSlug: string) => {
-    const rows: TAgentGitRepository[] = [];
-    let cursor: string | undefined;
-    // The catalog API pages by 100 rows; read every page so search and owner filters see all rows.
-    for (let page = 0; page < MAX_REPOSITORY_PAGES; page += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- each page needs the cursor of the previous page
-      const result = await this.service.listRepositories(workspaceSlug, cursor ? { cursor } : {});
-      rows.push(...result.results);
-      if (!result.next_cursor) break;
-      cursor = result.next_cursor;
-    }
+    const { results: rows } = await this.service.listAllRepositories(workspaceSlug);
     runInAction(() => {
       this.repositoriesByWorkspace[workspaceSlug] = rows;
     });

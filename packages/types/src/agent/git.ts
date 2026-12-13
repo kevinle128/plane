@@ -88,9 +88,28 @@ export type TAgentGitRepository = {
   private: boolean;
   default_branch: string;
   web_url: string;
-  /** False when another project already uses this repository. */
+  /** False when the repository has no usable default branch, so it cannot be added to a project. */
   available: boolean;
-  bound_project: { id: string; name: string; identifier: string } | null;
+  /** Projects that already use this repository. Only projects the caller is a member of are listed. */
+  bound_projects: TAgentGitProjectRef[];
+};
+
+export type TAgentGitProjectRef = { id: string; name: string; identifier: string };
+
+/** A repository of one project: the binding row of `api/workspaces/<slug>/projects/<id>/repositories/`. */
+export type TProjectRepository = {
+  id: string;
+  full_name: string;
+  provider: TAgentGitProvider;
+  host: string;
+  web_url: string;
+  default_branch: string;
+  base_ref: string;
+  availability: { available: boolean; reason: string };
+  /** From the catalog row; `null` when the catalog no longer has it. */
+  is_private: boolean | null;
+  /** Other projects with this repository. Only projects the caller is a member of are listed. */
+  also_in: TAgentGitProjectRef[];
 };
 
 /** Repository choice sent with project create. Only the catalog row ID and an optional base ref are read. */
@@ -116,6 +135,8 @@ export type TAgentGitRepositoryBinding = {
 export type TAgentGitRepositoryPage = {
   results: TAgentGitRepository[];
   next_cursor: string | null;
+  /** Set with `exclude_project`: how many catalog repositories that project already has. */
+  excluded_count?: number;
 };
 
 export type TAgentGitRepositoryQuery = {
@@ -123,6 +144,8 @@ export type TAgentGitRepositoryQuery = {
   search?: string;
   owner?: string;
   cursor?: string;
+  /** Hide the repositories this project already has. */
+  exclude_project?: string;
 };
 
 export type TAgentGithubDeviceAuthorizationKind = "user" | "organization";

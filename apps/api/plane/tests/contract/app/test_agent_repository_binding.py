@@ -104,24 +104,25 @@ class TestBindOnCreate:
         assert not Project.objects.filter(workspace=workspace).exists()
 
     @pytest.mark.django_db
-    def test_duplicate_bind_returns_409(self, session_client, workspace, create_user, fake_http, mock_celery):
+    def test_same_repository_binds_to_two_projects(
+        self, session_client, workspace, create_user, fake_http, mock_celery
+    ):
         _, _, rows = catalog(workspace, create_user)
+        repository = {"repository_id": str(rows[0].id)}
+
         first = session_client.post(
-            projects_url(workspace.slug),
-            project_payload("One", "ONE", {"repository_id": str(rows[0].id)}),
-            format="json",
+            projects_url(workspace.slug), project_payload("One", "ONE", repository), format="json"
         )
-
         second = session_client.post(
-            projects_url(workspace.slug),
-            project_payload("Two", "TWO", {"repository_id": str(rows[0].id)}),
-            format="json",
+            projects_url(workspace.slug), project_payload("Two", "TWO", repository), format="json"
         )
 
-        assert first.status_code == status.HTTP_201_CREATED
-        assert second.status_code == status.HTTP_409_CONFLICT
-        assert second.data["error"] == "repository_already_bound"
-        assert not Project.objects.filter(workspace=workspace, name="Two").exists()
+        assert (first.status_code, second.status_code) == (201, 201)
+        assert ProjectRepositoryBinding.objects.filter(workspace=workspace).count() == 2
+        assert {str(pid) for pid in ProjectRepositoryBinding.objects.values_list("project_id", flat=True)} == {
+            str(first.data["id"]),
+            str(second.data["id"]),
+        }
 
     @pytest.mark.django_db
     def test_repository_of_a_detached_account_returns_409(
@@ -215,8 +216,8 @@ class TestBindOnCreate:
         assert not ProjectRepositoryBinding.objects.exists()
 
     @pytest.mark.django_db
-    def test_catalog_marks_a_bound_repository_unavailable(
-        self, session_client, member_client, workspace, create_user, fake_http, mock_celery
+    def test_catalog_lists_bound_projects_the_caller_belongs_to(
+        self, session_client, workspace, create_user, fake_http, mock_celery
     ):
         _, _, rows = catalog(workspace, create_user)
         created = session_client.post(
@@ -225,14 +226,32 @@ class TestBindOnCreate:
             format="json",
         )
 
+        listed = session_client.get(repositories_url(workspace.slug))
+
+        by_name = {row["full_name"]: row for row in listed.data["results"]}
+        assert by_name["plane-mini/api"]["available"] is True
+        assert by_name["plane-mini/api"]["bound_projects"] == [
+            {"id": str(created.data["id"]), "name": "One", "identifier": "ONE"}
+        ]
+        assert by_name["plane-mini/web"]["available"] is True
+        assert by_name["plane-mini/web"]["bound_projects"] == []
+
+    @pytest.mark.django_db
+    def test_catalog_hides_projects_the_caller_is_not_a_member_of(
+        self, session_client, member_client, workspace, create_user, fake_http, mock_celery
+    ):
+        _, _, rows = catalog(workspace, create_user)
+        session_client.post(
+            projects_url(workspace.slug),
+            project_payload("One", "ONE", {"repository_id": str(rows[0].id)}),
+            format="json",
+        )
+
         listed = member_client.get(repositories_url(workspace.slug))
 
         by_name = {row["full_name"]: row for row in listed.data["results"]}
-        assert by_name["plane-mini/api"]["available"] is False
-        assert by_name["plane-mini/api"]["bound_project"]["id"] == str(created.data["id"])
-        assert by_name["plane-mini/api"]["bound_project"]["name"] == "One"
-        assert by_name["plane-mini/web"]["available"] is True
-        assert by_name["plane-mini/web"]["bound_project"] is None
+        assert by_name["plane-mini/api"]["bound_projects"] == []
+        assert by_name["plane-mini/api"]["available"] is True
 
 
 @pytest.mark.contract
@@ -341,41 +360,9 @@ class TestConnectingAdminRuleOnBind:
 
 
 @pytest.mark.contract
-class TestBindConstraintRace:
-    @pytest.mark.django_db
-    def test_unique_constraint_conflict_returns_409_and_rolls_back_the_project(
-        self, session_client, workspace, create_user, fake_http, mock_celery, mocker
-    ):
-        """The pre-check misses a binding committed by another request, so the database constraint decides."""
-        from plane.agent.services import git_connection
-        from plane.db.models import ProjectMember, State
-
-        _, _, rows = catalog(workspace, create_user)
-        fields = git_connection.resolve_binding_request(workspace, {"repository_id": str(rows[0].id)})
-        other = session_client.post(projects_url(workspace.slug), project_payload("Other", "OTH"), format="json")
-        assert other.status_code == status.HTTP_201_CREATED, other.data
-        ProjectRepositoryBinding.objects.create(project_id=other.data["id"], **fields)
-        mocker.patch("plane.app.views.project.base.git_connection.resolve_binding_request", return_value=dict(fields))
-        counts = (Project.objects.count(), ProjectMember.objects.count(), State.objects.count())
-
-        response = session_client.post(
-            projects_url(workspace.slug),
-            project_payload("Race", "RACE", {"repository_id": str(rows[0].id)}),
-            format="json",
-        )
-
-        assert response.status_code == status.HTTP_409_CONFLICT, response.data
-        assert response.data == {"error": "repository_already_bound", "provider": "github"}
-        assert (Project.objects.count(), ProjectMember.objects.count(), State.objects.count()) == counts
-        assert ProjectRepositoryBinding.objects.filter(workspace=workspace).count() == 1
-
-
-@pytest.mark.contract
 class TestConcurrentBind:
     @pytest.mark.django_db(transaction=True)
-    def test_concurrent_binds_give_one_201_and_one_409_and_no_orphan_project(
-        self, workspace, create_user, fake_http, mock_celery
-    ):
+    def test_concurrent_creates_with_one_repository_both_succeed(self, workspace, create_user, fake_http, mock_celery):
         _, _, rows = catalog(workspace, create_user)
         repository = {"repository_id": str(rows[0].id)}
         barrier = threading.Barrier(2)
@@ -406,10 +393,9 @@ class TestConcurrentBind:
             assert not thread.is_alive()
 
         assert not errors, errors
-        assert sorted(results) == [201, 409]
-        assert Project.objects.filter(workspace=workspace).count() == 1
-        project = Project.objects.get(workspace=workspace)
-        assert ProjectRepositoryBinding.objects.get().project_id == project.id
+        assert results == [201, 201]
+        assert Project.objects.filter(workspace=workspace).count() == 2
+        assert ProjectRepositoryBinding.objects.count() == 2
 
 
 def gitlab_catalog(workspace, user, repositories=((101, "platform/api"), (102, "platform/tools/cli"))):
@@ -460,17 +446,21 @@ class TestGitlabBind:
         assert sorted(ProjectRepositoryBinding.objects.values_list("provider", flat=True)) == ["github", "gitlab"]
 
     @pytest.mark.django_db
-    def test_duplicate_gitlab_bind_returns_409(self, session_client, workspace, create_user, fake_http, mock_celery):
+    def test_same_gitlab_repository_binds_to_two_projects(
+        self, session_client, workspace, create_user, fake_http, mock_celery
+    ):
         _, _, rows = gitlab_catalog(workspace, create_user)
         repository = {"repository_id": str(rows[0].id)}
-        session_client.post(projects_url(workspace.slug), project_payload("One", "ONE", repository), format="json")
+        first = session_client.post(
+            projects_url(workspace.slug), project_payload("One", "ONE", repository), format="json"
+        )
 
-        response = session_client.post(
+        second = session_client.post(
             projects_url(workspace.slug), project_payload("Two", "TWO", repository), format="json"
         )
 
-        assert response.status_code == status.HTTP_409_CONFLICT
-        assert (response.data["error"], response.data["provider"]) == ("repository_already_bound", "gitlab")
+        assert (first.status_code, second.status_code) == (201, 201)
+        assert ProjectRepositoryBinding.objects.filter(provider="gitlab").count() == 2
 
     @pytest.mark.django_db
     @pytest.mark.parametrize("base_ref", ["-x", "a..b", "bad\x01ref"])
@@ -530,7 +520,9 @@ class TestGitlabBind:
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
     @pytest.mark.django_db(transaction=True)
-    def test_concurrent_gitlab_binds_give_one_201_and_one_409(self, workspace, create_user, fake_http, mock_celery):
+    def test_concurrent_gitlab_creates_with_one_repository_both_succeed(
+        self, workspace, create_user, fake_http, mock_celery
+    ):
         _, _, rows = gitlab_catalog(workspace, create_user)
         repository = {"repository_id": str(rows[0].id)}
         barrier = threading.Barrier(2)
@@ -555,5 +547,5 @@ class TestGitlabBind:
             thread.join(timeout=60)
             assert not thread.is_alive()
 
-        assert sorted(results) == [201, 409]
-        assert Project.objects.filter(workspace=workspace).count() == 1
+        assert results == [201, 201]
+        assert Project.objects.filter(workspace=workspace).count() == 2

@@ -224,14 +224,14 @@ class AgentGitRepository(BaseModel):
 
 
 class ProjectRepositoryBinding(BaseModel):
-    """The one repository a project uses for agent work.
+    """A repository a project uses for agent work. A project may have several.
 
     Fields are copied from the catalog row at bind time, so the binding stays
     readable for audit after the catalog changes. Whether a new Run can use it
     is derived (see ``binding_availability``), never stored.
     """
 
-    project = models.OneToOneField("db.Project", on_delete=models.CASCADE, related_name="repository_binding")
+    project = models.ForeignKey("db.Project", on_delete=models.CASCADE, related_name="repository_bindings")
     workspace = models.ForeignKey("db.Workspace", on_delete=models.CASCADE, related_name="project_repository_bindings")
     account = models.ForeignKey(
         AgentGitAccount,
@@ -256,9 +256,9 @@ class ProjectRepositoryBinding(BaseModel):
         ordering = ("-created_at",)
         constraints = [
             models.UniqueConstraint(
-                fields=["workspace", "provider", "host", "external_repository_id"],
+                fields=["project", "provider", "host", "external_repository_id"],
                 condition=Q(deleted_at__isnull=True),
-                name="project_repository_binding_unique_repository",
+                name="project_repository_binding_unique_per_project",
             )
         ]
 
