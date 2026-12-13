@@ -1,0 +1,114 @@
+name: Build and deploy to K3s
+
+# Each push to preview that changes the app sources builds the six Plane images and pushes
+# them to GHCR with the short commit as tag. The deploy job then commits that tag to
+# deploy/k8s/kustomization.yaml on preview; Argo CD syncs the K3s cluster common-dev from
+# that file. The commit carries [skip ci], and the kustomization file is excluded from the
+# paths filter, so it does not start another run.
+
+on:
+  push:
+    branches: [preview]
+    paths:
+      - apps/**
+      - packages/**
+      - deploy/k8s/**
+      - "!deploy/k8s/kustomization.yaml"
+      - .npmrc
+      - .dockerignore
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - turbo.json
+      - .github/workflows/deploy-k8s.yml
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Commit the new images to the manifests after the build (turn off to only push the images)
+        type: boolean
+        default: true
+
+# One run at a time: a second merge waits instead of racing the manifest commit.
+concurrency:
+  group: deploy-k8s
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.image }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { image: plane-api, context: ./apps/api, file: ./apps/api/Dockerfile.api }
+          - { image: plane-web, context: ., file: ./apps/web/Dockerfile.web }
+          - { image: plane-admin, context: ., file: ./apps/admin/Dockerfile.admin }
+          - { image: plane-space, context: ., file: ./apps/space/Dockerfile.space }
+          - { image: plane-live, context: ., file: ./apps/live/Dockerfile.live }
+          - { image: plane-proxy, context: ./apps/proxy, file: ./apps/proxy/Dockerfile.ce }
+    steps:
+      - uses: actions/checkout@v6
+
+      - id: rev
+        run: echo "revision=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The frontend images use their default (relative) base URLs, as build-branch.yml does.
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}:${{ steps.rev.outputs.revision }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+  deploy:
+    name: Commit images
+    needs: build
+    if: github.event_name == 'push' || (inputs.deploy && github.ref == 'refs/heads/preview')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: preview
+      - name: Set the image tag in the manifests
+        run: |
+          set -euo pipefail
+          revision="${GITHUB_SHA::7}"
+          f=deploy/k8s/kustomization.yaml
+          sed -i -E "s|^( *newTag: ).*|\1\"${revision}\"|" "$f"
+          test "$(grep -c "newTag: \"${revision}\"" "$f")" -eq 6
+          if git diff --quiet; then
+            echo "tag ${revision} is already in the manifests"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore(deploy): set plane images to ${revision} [skip ci]"
+          for _ in 1 2 3; do
+            git push origin HEAD:preview && exit 0
+            git pull --rebase origin preview
+          done
+          echo "could not push the image commit" >&2
+          exit 1

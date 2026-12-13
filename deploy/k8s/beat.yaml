@@ -1,0 +1,34 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: beat
+  labels:
+    app: beat
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: beat
+  template:
+    metadata:
+      labels:
+        app: beat
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: beat
+          image: ghcr.io/kevinle128/plane-api
+          command: [./bin/docker-entrypoint-beat.sh]
+          envFrom:
+            - configMapRef: { name: plane-config }
+            - secretRef: { name: plane-env }
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 1Gi

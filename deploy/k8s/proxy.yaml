@@ -1,0 +1,54 @@
+# Caddy routes the paths of the Caddyfile to the services. It speaks plain HTTP: TLS comes
+# from `tailscale serve` on the node, which sends to the host port below.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: proxy
+  labels:
+    app: proxy
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  # Recreate frees the host port before the new pod binds it.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: proxy
+  template:
+    metadata:
+      labels:
+        app: proxy
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: proxy
+          image: ghcr.io/kevinle128/plane-proxy
+          ports:
+            # Node port that `tailscale serve` (https 8131) sends to.
+            # It binds to the tailnet address of the node only (hostPort does not answer
+            # on 127.0.0.1). The value must be a number, so it cannot be a kustomize
+            # replacement of a placeholder string.
+            - { name: http, containerPort: 80, hostPort: 8130, hostIP: 100.88.18.71 }
+          env:
+            - { name: SITE_ADDRESS, value: ":80" }
+            # Tailscale serve connects from the CGNAT range 100.64.0.0/10.
+            - { name: TRUSTED_PROXIES, value: "private_ranges 100.64.0.0/10" }
+            - { name: FILE_SIZE_LIMIT, value: "5242880" }
+            - { name: BUCKET_NAME, value: uploads }
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi

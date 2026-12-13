@@ -1,0 +1,23 @@
+# Applied by hand once, on the management cluster: kubectl apply -f argocd-application.yaml
+# Needs an Argo CD repo credential for the GitHub repo only if the repo is private.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: plane
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/kevinle128/plane.git
+    targetRevision: preview
+    path: deploy/k8s
+  destination:
+    # common-dev (Argo CD cluster secret argocd/cluster-common-dev)
+    server: https://100.88.18.71:6443
+    namespace: plane
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
