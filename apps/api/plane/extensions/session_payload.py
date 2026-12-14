@@ -18,6 +18,10 @@ class PayloadError(ValueError):
     """The body breaks a rule of the contract; the message names the field."""
 
 
+class ForeignTaskError(ValueError):
+    """The session belongs to a task that is not a Plane work item; Plane ignores it."""
+
+
 @dataclass(frozen=True)
 class SessionUpdate:
     event_id: str
@@ -73,10 +77,11 @@ def parse(payload):
     if not isinstance(user, dict):
         raise PayloadError("session.user")
 
+    # Agent-Memory sends the sessions of every task of the team; only a work item UUID can be ours.
     try:
         task_id = uuid.UUID(str(session.get("task_id")))
     except ValueError:
-        raise PayloadError("session.task_id")
+        raise ForeignTaskError("session.task_id")
 
     state = session.get("state")
     if state not in STATES:

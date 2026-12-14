@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 
-from plane.extensions.session_payload import PayloadError, parse
+from plane.extensions.session_payload import ForeignTaskError, PayloadError, parse
 
 pytestmark = pytest.mark.unit
 
@@ -71,7 +71,6 @@ def test_optional_fields_default():
         lambda b: b.update(team_id=5),
         lambda b: b.update(session="nope"),
         lambda b: b["session"].update(session_id=""),
-        lambda b: b["session"].update(task_id="not-a-uuid"),
         lambda b: b["session"].update(task_key="k" * 65),
         lambda b: b["session"].update(user="dev"),
         lambda b: b["session"]["user"].update(email="e" * 256),
@@ -93,6 +92,11 @@ def test_optional_fields_default():
 def test_each_broken_rule_is_refused(mutate):
     with pytest.raises(PayloadError):
         parse(broken(mutate))
+
+
+def test_task_id_that_is_not_a_uuid_is_a_foreign_task():
+    with pytest.raises(ForeignTaskError):
+        parse(broken(lambda b: b["session"].update(task_id="tsk_manual_task", task_key=None)))
 
 
 def test_body_that_is_not_an_object_is_refused():

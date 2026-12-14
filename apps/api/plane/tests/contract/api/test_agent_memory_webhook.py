@@ -176,6 +176,17 @@ class TestStoreSession:
         assert not WorkItemSession.objects.exists()
         assert ExtensionWebhookDelivery.objects.count() == 1
 
+    def test_session_of_a_task_that_is_not_a_work_item_is_ignored(self, api_client, extension, board):
+        issue = make_issue(board)
+        body = session_body(issue)
+        body["session"]["task_id"] = "tsk_manual_task"
+        body["session"]["task_key"] = None
+
+        response = post_signed(api_client, body)
+
+        assert response.status_code == 200 and response.json() == {"status": "ignored"}
+        assert not WorkItemSession.objects.exists()
+
     def test_task_of_another_workspace_is_ignored(self, api_client, extension, board, create_user):
         other = Workspace.objects.create(name="Other", slug="other-ws", owner=create_user)
         foreign = make_issue(make_board(other, create_user, "OT"))
