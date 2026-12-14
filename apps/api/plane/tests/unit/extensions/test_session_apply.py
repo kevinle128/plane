@@ -7,7 +7,7 @@ from datetime import timedelta
 import pytest
 from django.utils import timezone
 
-from plane.db.models import Account, WorkItemSession
+from plane.db.models import Account, User, WorkItemSession
 from plane.extensions import sessions
 from plane.extensions.session_payload import parse
 from plane.tests.agent_git_fixtures import make_workspace_user
@@ -77,6 +77,15 @@ def test_identity_by_vtc_user_id(workspace, issue, create_user):
 
     assert result.session.user_id == create_user.id
     assert result.session.user_vtc_id == "vtc-9"
+
+
+def test_identity_by_vtc_user_id_ignores_a_non_member(workspace, issue):
+    outsider = User.objects.create(email="outsider@example.test", username="outsider")
+    Account.objects.create(user=outsider, provider="vtc", provider_account_id="vtc-7", access_token="x")
+
+    result = apply(workspace, issue, user={"email": outsider.email, "name": "Out", "vtc_user_id": "vtc-7"})
+
+    assert result.session.user is None
 
 
 def test_identity_by_workspace_member_email(workspace, issue):

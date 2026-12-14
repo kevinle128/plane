@@ -120,7 +120,7 @@ class AgentMemoryWebhookEndpoint(APIView):
         with transaction.atomic():
             # A Disable or a new Save that committed after the check above changed the row: refuse.
             row = (
-                WorkspaceExtension.objects.select_for_update()
+                WorkspaceExtension.objects.select_for_update(of=("self",))
                 .select_related("workspace")
                 .filter(pk=candidate.pk)
                 .first()

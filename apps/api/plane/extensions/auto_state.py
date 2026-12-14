@@ -14,7 +14,6 @@ its dispatch timestamps empty and a beat task sends what is missing.
 # Python imports
 import json
 import logging
-import uuid
 from datetime import timedelta
 from urllib.parse import urlparse
 
@@ -72,6 +71,9 @@ def automation_bot(workspace):
     create fail; the loser reads the winner's row.
     """
     username = f"automation_bot_{workspace.id}"
+    bot = User.objects.filter(username=username).first()
+    if bot is not None:
+        return bot
     host = urlparse(settings.WEB_URL or "").hostname or "plane.local"
     try:
         with transaction.atomic():
@@ -84,7 +86,7 @@ def automation_bot(workspace):
                     "last_name": "",
                     "is_bot": True,
                     "bot_type": BotTypeEnum.AUTOMATION,
-                    "password": make_password(uuid.uuid4().hex),
+                    "password": make_password(None),
                     "is_password_autoset": True,
                 },
             )
@@ -107,7 +109,8 @@ def on_session_bound(workspace, issue, session):
     from_state = issue.state
     current_instance = json.dumps(IssueSerializer(issue).data, cls=DjangoJSONEncoder)
     issue.state = target
-    issue.save(update_fields=["state", "updated_at"])
+    issue.updated_by = bot
+    issue.save(update_fields=["state", "updated_by", "updated_at"], disable_auto_set_user=True)
     change = WorkItemAutoStateChange.objects.create(
         project_id=issue.project_id,
         issue=issue,

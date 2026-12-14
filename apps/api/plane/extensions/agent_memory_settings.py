@@ -269,7 +269,12 @@ def save(workspace, user, base_url, supplied_key, team_id):
             if secret_changed:
                 # Agent-Memory now signs with a secret Plane did not store.
                 _delete_quietly(base_url, instance, key, webhook_id)
-                _clear_connection(workspace)
+                if old is not None and (old[1], old[3]) == (instance, webhook_id):
+                    # The stored registration was the one just rotated: its secret is gone.
+                    _clear_connection(workspace)
+                else:
+                    # Keep a previous registration on another Agent-Memory; drop a first-save placeholder.
+                    _clear_pending(workspace)
             raise ExtensionError("agent_memory_save_failed", 500)
 
         if old is not None and (old[1], old[3]) != (instance, webhook_id) and old[2]:

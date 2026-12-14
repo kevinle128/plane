@@ -110,6 +110,8 @@ export const AgentMemoryPage = observer(function AgentMemoryPage({ workspaceSlug
   const handleSave = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!canSave) return;
+    // A team lookup started by the blur of an input must not overwrite the result of this Save.
+    lookupSeq.current += 1;
     setIsSaving(true);
     setFormError(null);
     try {
@@ -133,6 +135,9 @@ export const AgentMemoryPage = observer(function AgentMemoryPage({ workspaceSlug
   };
 
   const handleDisable = async () => {
+    // A team lookup started by the blur of an input must not report an error after the key is removed.
+    lookupSeq.current += 1;
+    setFormError(null);
     setIsDisabling(true);
     try {
       const result = await extensionService.disableAgentMemory(workspaceSlug);

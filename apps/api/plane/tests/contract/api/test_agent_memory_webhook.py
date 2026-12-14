@@ -274,6 +274,8 @@ class TestAutomaticInProgress:
         assert bot.is_bot and bot.display_name == "Plane" and bot.email
         assert WorkItemAutoStateChange.objects.get().actor_id == bot.id
         assert not WorkspaceMember.objects.filter(member=bot).exists()
+        assert reload(issue).updated_by_id == bot.id
+        assert not bot.has_usable_password()
 
     def test_activity_notification_and_members_list(
         self,

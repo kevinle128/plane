@@ -29,7 +29,8 @@ function AgentMemoryIntegrationPage({ params }: Route.ComponentProps) {
       header={<IntegrationsWorkspaceSettingsHeader workspaceSlug={workspaceSlug} title={label} />}
     >
       <PageHead title={pageTitle} />
-      <AgentMemoryPage workspaceSlug={workspaceSlug} canEdit={canEdit} />
+      {/* Keyed by workspace so the form state of one workspace never carries over to another. */}
+      <AgentMemoryPage key={workspaceSlug} workspaceSlug={workspaceSlug} canEdit={canEdit} />
     </SettingsContentWrapper>
   );
 }

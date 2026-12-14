@@ -60,7 +60,10 @@ def _locked_session(workspace, issue, session_id):
 
 
 def webhook_user(workspace, update):
-    """The Plane user of the session: by VTC identity, else by workspace member email."""
+    """The Plane user of the session: by VTC identity, else by workspace member email.
+
+    Only an active member of ``workspace`` is returned.
+    """
     if update.vtc_user_id:
         account = (
             Account.objects.select_related("user")
@@ -68,7 +71,10 @@ def webhook_user(workspace, update):
             .first()
         )
         if account is not None:
-            return account.user
+            is_member = WorkspaceMember.objects.filter(
+                workspace=workspace, member=account.user, is_active=True
+            ).exists()
+            return account.user if is_member else None
     if update.user_email:
         member = (
             WorkspaceMember.objects.select_related("member")

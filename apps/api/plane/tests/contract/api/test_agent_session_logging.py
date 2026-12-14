@@ -6,6 +6,7 @@ import pytest
 from rest_framework.test import APIClient
 
 from plane.db.models import ProjectMember
+from plane.middleware.logger import BODYLESS_PATH_PATTERNS
 from plane.tests.agent_git_fixtures import make_workspace_user
 from plane.tests.contract.api.test_agent_session_recap import recap_url, token_client
 from plane.tests.extension_fixtures import make_board, make_issue
@@ -50,6 +51,22 @@ def test_failed_recap_does_not_log_the_body_either(workspace, issue_and_author, 
 
     log_data = logged.call_args.kwargs["log_data"]
     assert log_data["body"] is None and RECAP_TEXT not in str(log_data)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/workspaces/ws/agent-sessions/agent-1/recap/",
+        "/api/v1/workspaces/ws/agent-sessions/agent-1/recap",
+        "/api/v1/workspaces/ws/agent-sessions/a/b/recap/",
+        "//api/v1/workspaces/ws/agent-sessions/agent-1/recap/",
+        "/api/workspaces/ws/extensions/agent-memory",
+        "/api/workspaces/ws/extensions/agent-memory/teams",
+        "//api/workspaces/ws/extensions/agent-memory/teams/",
+    ],
+)
+def test_bodyless_patterns_cover_non_canonical_paths(path):
+    assert any(pattern.match(path) for pattern in BODYLESS_PATH_PATTERNS)
 
 
 def test_signature_header_is_redacted(workspace, issue_and_author, logged):

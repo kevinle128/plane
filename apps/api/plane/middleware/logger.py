@@ -29,8 +29,8 @@ DEVICE_AUTH_PATH_PREFIX = "/auth/device/"
 # Bodies of these routes are not stored: a recap is free text written by a user, and the extension Save and
 # team-list requests carry the Agent-Memory admin key.
 BODYLESS_PATH_PATTERNS = (
-    re.compile(r"^/api/v1/workspaces/[^/]+/agent-sessions/[^/]+/recap/$"),
-    re.compile(r"^/api/workspaces/[^/]+/extensions/agent-memory/(teams/)?$"),
+    re.compile(r"^/+api/v1/workspaces/[^/]+/agent-sessions/.+/recap/?$"),
+    re.compile(r"^/+api/workspaces/[^/]+/extensions/agent-memory(?:/teams)?/?$"),
 )
 
 

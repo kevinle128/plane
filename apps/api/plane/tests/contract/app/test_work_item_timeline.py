@@ -90,6 +90,18 @@ class TestAccess:
 
         assert card["user_email"] is None and card["user_name"] == "Dev One"
 
+    def test_project_guest_with_a_workspace_member_role_gets_no_email(self, api_client, workspace, issue, board):
+        guest = make_workspace_user(workspace, 15)
+        ProjectMember.objects.create(project=board.project, member=guest, role=5, is_active=True)
+        board.project.guest_view_all_features = True
+        board.project.save()
+        author = project_user(workspace, board, 15)
+        deliver(api_client, workspace, issue, author)
+
+        card = client_for_user(guest).get(timeline_url(issue)).json()["sessions"][0]
+
+        assert card["user_email"] is None
+
     def test_item_of_another_project_is_not_reachable_through_this_one(self, workspace, issue, board, create_user):
         other = make_board(workspace, create_user, "ZZ")
         foreign = make_issue(other)

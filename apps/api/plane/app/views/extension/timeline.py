@@ -12,7 +12,7 @@ from rest_framework.response import Response
 from plane.app.permissions import ROLE, allow_permission
 from plane.app.serializers.extension import WorkItemAutoStateChangeSerializer, WorkItemSessionSerializer
 from plane.app.views.agent.runs import IssueRunBaseEndpoint
-from plane.db.models import WorkItemAutoStateChange, WorkItemSession, WorkspaceMember
+from plane.db.models import ProjectMember, WorkItemAutoStateChange, WorkItemSession, WorkspaceMember
 
 
 class WorkItemTimelineEndpoint(IssueRunBaseEndpoint):
@@ -23,9 +23,19 @@ class WorkItemTimelineEndpoint(IssueRunBaseEndpoint):
         error = self.issue_error(request, slug, project_id, issue_id)
         if error:
             return error
-        show_email = WorkspaceMember.objects.filter(
-            workspace__slug=slug, member=request.user, is_active=True, role__gt=ROLE.GUEST.value
-        ).exists()
+        # A project guest does not see emails, even when their workspace role is higher.
+        show_email = (
+            ProjectMember.objects.filter(
+                workspace__slug=slug,
+                project_id=project_id,
+                member=request.user,
+                is_active=True,
+                role__gt=ROLE.GUEST.value,
+            ).exists()
+            or WorkspaceMember.objects.filter(
+                workspace__slug=slug, member=request.user, is_active=True, role=ROLE.ADMIN.value
+            ).exists()
+        )
         sessions = (
             WorkItemSession.objects.filter(
                 workspace__slug=slug,
