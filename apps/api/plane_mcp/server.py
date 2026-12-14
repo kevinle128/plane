@@ -20,7 +20,7 @@ from mcp.server.mcpserver.resources import TextResource
 from mcp.server.transport_security import TransportSecuritySettings
 
 from plane_mcp import auth, config, skills
-from plane_mcp.plane_api import NO_ACCESS_MESSAGE, PlaneApi, path_segment, uuid_segment
+from plane_mcp.plane_api import NO_ACCESS_MESSAGE, ExistingTaskError, PlaneApi, path_segment, uuid_segment
 
 OPEN_STATE_GROUPS = "backlog,unstarted,started"
 MAX_PROJECTS_PER_SEARCH = 10
@@ -32,6 +32,7 @@ MAX_DESCRIPTION_CHARS = 200
 # included, line breaks excluded) are only internal. The sequence number is ASCII digits.
 _IDENTIFIER_PART = r"[^\s/&+,:;$^}{*=?@#|'<>.()%!-]+"
 TASK_KEY = re.compile(rf"{_IDENTIFIER_PART}(?:[^\S\r\n]+{_IDENTIFIER_PART})*-[0-9]+")
+PHASE_PREFIX = re.compile(r"^P([1-9][0-9]*) · ")
 
 TaskType = Literal["bug", "feature", "chore", "docs"]
 TaskPriority = Literal["urgent", "high", "medium", "low", "none"]
@@ -122,6 +123,13 @@ def _project_tasks(api: PlaneApi, project: dict[str, Any], query: str, limit: in
 
 def _project_path(workspace_slug: str, project_id: str) -> str:
     return f"/api/v1/workspaces/{path_segment(workspace_slug)}/projects/{uuid_segment(project_id)}"
+
+
+def _module_url(workspace_slug: str, project_id: str, module_id: str) -> str:
+    return (
+        f"{config.PUBLIC_URL}/{path_segment(workspace_slug)}/projects/"
+        f"{uuid_segment(project_id)}/modules/{uuid_segment(module_id)}/"
+    )
 
 
 def _short(text: str | None) -> str:
@@ -302,6 +310,142 @@ def list_plane_modules(ctx: Context, workspace_slug: str, project_id: str) -> di
 
 
 @mcp.tool()
+def create_plane_module(
+    ctx: Context,
+    workspace_slug: str,
+    project_id: str,
+    name: str,
+    description: str,
+    lead_id: str | None = None,
+    start_date: str | None = None,
+    target_date: str | None = None,
+) -> dict[str, str]:
+    """Create a Planned module. Use ISO dates. If no lead ID is given, use the current user."""
+    api = _api(ctx)
+    project_path = _project_path(workspace_slug, project_id)
+    if not api.get(f"{project_path}/")["module_view"]:
+        raise ToolError("Modules are not enabled for this project. Ask a Plane admin to enable modules.")
+
+    lead = uuid_segment(lead_id) if lead_id is not None else api.get("/api/v1/users/me/")["id"]
+    body = {"name": name, "description": description, "status": "planned", "lead": lead}
+    if start_date is not None:
+        body["start_date"] = start_date
+    if target_date is not None:
+        body["target_date"] = target_date
+    module = api.post(f"{project_path}/modules/", body)
+    return {"id": module["id"], "name": module["name"], "url": _module_url(workspace_slug, project_id, module["id"])}
+
+
+@mcp.tool()
+def get_plane_module(ctx: Context, workspace_slug: str, project_id: str, module_id: str) -> dict[str, Any]:
+    """Read a module and its tasks. Top-level tasks include their blocker keys and phase numbers."""
+    api = _api(ctx)
+    project_id = uuid_segment(project_id)
+    project_path = _project_path(workspace_slug, project_id)
+    module_path = f"{project_path}/modules/{uuid_segment(module_id)}"
+    module = api.get(f"{module_path}/")
+    identifier = api.get(f"{project_path}/")["identifier"]
+    items = api.get_all(f"{module_path}/module-issues/", {"expand": "state", "per_page": 100})
+    keys = {(project_id, item["id"]): f"{identifier}-{item['sequence_id']}" for item in items}
+    tasks = []
+    for item in items:
+        parent_id = item.get("parent")
+        # Blockers order phases, so read relations for top-level tasks only. One request per sub-task
+        # would pass the API key rate limit on a large module.
+        relations = {}
+        if not parent_id:
+            relations = api.get(f"{project_path}/work-items/{uuid_segment(item['id'])}/relations/") or {}
+        blockers = []
+        for ref in relations.get("blocked_by") or []:
+            locator = (ref["project_id"], ref["issue_id"])
+            if locator not in keys:
+                blocker_project = _project_path(workspace_slug, ref["project_id"])
+                blocker = api.get(
+                    f"{blocker_project}/work-items/{uuid_segment(ref['issue_id'])}/", {"expand": "project"}
+                )
+                keys[locator] = f"{blocker['project']['identifier']}-{blocker['sequence_id']}"
+            blockers.append(keys[locator])
+
+        phase = PHASE_PREFIX.match(item["name"]) if not parent_id else None
+        tasks.append(
+            {
+                "id": item["id"],
+                "key": keys[(project_id, item["id"])],
+                "title": item["name"],
+                "state_group": _state(item)[1],
+                "parent_id": parent_id,
+                "repository": (item.get("repository_detail") or {}).get("full_name"),
+                "description_html": item.get("description_html"),
+                "blocked_by": blockers,
+                "external_id": item.get("external_id"),
+                "phase": int(phase[1]) if phase else None,
+            }
+        )
+    return {**module, "url": _module_url(workspace_slug, project_id, module_id), "tasks": tasks}
+
+
+@mcp.tool()
+def add_plane_task_relation(
+    ctx: Context,
+    workspace_slug: str,
+    project_id: str,
+    task_id: str,
+    related_task_id: str,
+    relation: Literal["blocked_by"] = "blocked_by",
+) -> dict[str, str]:
+    """Make task_id blocked by related_task_id. Both tasks must be in the given project."""
+    api = _api(ctx)
+    project_id = uuid_segment(project_id)
+    project_path = _project_path(workspace_slug, project_id)
+    task_id, related_task_id = uuid_segment(task_id), uuid_segment(related_task_id)
+    if task_id == related_task_id:
+        raise ToolError("A task cannot block itself.")
+
+    api.get(f"{project_path}/work-items/{related_task_id}/")
+    relations_path = f"{project_path}/work-items/{task_id}/relations/"
+    edge = {"project_id": project_id, "issue_id": related_task_id}
+    relations = api.get(relations_path) or {}
+    if edge not in (relations.get(relation) or []):
+        api.post(relations_path, {"relation_type": relation, "issues": [related_task_id]})
+        relations = api.get(relations_path) or {}
+        if edge not in (relations.get(relation) or []):
+            raise ToolError("Plane did not add the blocked_by relation. Check the relations between the two tasks.")
+    return {"task_id": task_id, "related_task_id": related_task_id, "relation": relation}
+
+
+@mcp.tool()
+def update_plane_task(
+    ctx: Context,
+    workspace_slug: str,
+    project_id: str,
+    task_id: str,
+    title: str | None = None,
+    description: str | None = None,
+    state_group: Literal["cancelled"] | None = None,
+) -> dict[str, str]:
+    """Update the title or Markdown description of a task, or move it to the only Cancelled state."""
+    api = _api(ctx)
+    project_path = _project_path(workspace_slug, project_id)
+    task_id = uuid_segment(task_id)
+    body = {}
+    if title is not None:
+        body["name"] = title
+    if description is not None:
+        body["description_html"] = mistune.html(description) or "<p></p>"
+    if state_group is not None:
+        states = api.get_all(f"{project_path}/states/", {"per_page": 100})
+        cancelled = [state for state in states if state["group"] == state_group]
+        if len(cancelled) != 1:
+            choices = ", ".join(f"{state['name']} ({state['id']})" for state in cancelled) or "none"
+            raise ToolError(f"Expected one Cancelled state. Found: {choices}. Choose the state in Plane.")
+        body["state"] = cancelled[0]["id"]
+    if not body:
+        raise ToolError("Give a title, a description, or the cancelled state group.")
+    api.patch(f"{project_path}/work-items/{task_id}/", body)
+    return {"id": task_id}
+
+
+@mcp.tool()
 def create_plane_task(
     ctx: Context,
     workspace_slug: str,
@@ -314,10 +458,12 @@ def create_plane_task(
     target_date: str | None = None,
     module_id: str | None = None,
     repository: str | None = None,
+    external_id: str | None = None,
 ) -> dict[str, Any]:
     """Create a Plane task. `description` is Markdown with the template headings from the new-plane-task skill.
 
     Give `repository` as a git remote URL or host/path to select a repository bound to the project.
+    Give `external_id` to retry a module task create with the same ID.
     The task is left unassigned. Give `module_id` (from list_plane_modules) to add it to a module. Returns its
     key, id and link, and warnings (for example a missing type label, or a module that could not be set).
     """
@@ -340,7 +486,14 @@ def create_plane_task(
     if target_date:
         body["target_date"] = target_date
     if parent_key:
-        body["parent"] = _by_key(api, workspace_slug, parent_key)["id"]
+        parent = _by_key(api, workspace_slug, parent_key)
+        if parent["project"] != uuid_segment(project_id):
+            raise ToolError("The parent task must be in the same project.")
+        body["parent"] = parent["id"]
+    if external_id is not None:
+        if not external_id.strip():
+            raise ToolError("Give a non-empty external ID.")
+        body.update(external_id=external_id, external_source="plane-mcp-module")
     # Read the project before the write: a failure here must not leave a created task behind.
     project = api.get(f"{project_path}/")
     module_path = None
@@ -374,7 +527,14 @@ def create_plane_task(
         else:
             warnings.append("No repository bound to this project matches the supplied remote.")
 
-    created = api.post(f"{project_path}/work-items/", body, {"default_assignee": "false"})
+    try:
+        created = api.post(f"{project_path}/work-items/", body, {"default_assignee": "false"})
+    except ExistingTaskError as error:
+        if external_id is None:
+            raise
+        created = api.get(f"{project_path}/work-items/{error.task_id}/")
+        if created.get("parent") != body.get("parent"):
+            raise ToolError("The task with this external ID has a different parent.") from None
     key = f"{project['identifier']}-{created['sequence_id']}"
     if module_path:
         try:
@@ -386,7 +546,7 @@ def create_plane_task(
 
 @mcp.tool()
 def get_skill(name: str) -> str:
-    """Return the text of a skill (new-plane-task or ship-plane-task). Follow it step by step."""
+    """Return the text of a Plane skill by name. Follow it step by step."""
     skill = skills.SKILLS.get(name)
     if skill is None:
         raise ToolError(f"Unknown skill '{name}'. Available skills: {', '.join(skills.SKILLS)}.")

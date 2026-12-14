@@ -22,8 +22,8 @@ def run_with_client(fn):
 
 @pytest.mark.unit
 class TestSkillFiles:
-    def test_both_skills_are_loaded(self):
-        assert sorted(skills.SKILLS) == ["new-plane-task", "ship-plane-task"]
+    def test_all_skills_are_loaded(self):
+        assert sorted(skills.SKILLS) == ["new-plane-module", "new-plane-task", "ship-plane-task"]
 
     def test_front_matter_name_matches_the_directory(self):
         for directory in skills.SKILLS_DIR.iterdir():
@@ -40,10 +40,10 @@ class TestSkillFiles:
             assert resource["size"] == len(raw)
             assert skill.text == raw.decode("utf-8")
 
-    def test_instructions_name_both_skills(self):
+    def test_instructions_name_all_skills(self):
         text = skills.instructions()
 
-        assert "new-plane-task" in text and "ship-plane-task" in text
+        assert all(name in text for name in ("new-plane-module", "new-plane-task", "ship-plane-task"))
         assert "get_skill" in text
         assert "list_plane_modules" in text
 
@@ -60,10 +60,18 @@ class TestSkillFiles:
         assert "`repository`" in create
         assert "`git remote get-url origin`" in create
 
+    def test_new_module_skill_checks_structure_and_asks_before_writing(self):
+        text = skills.SKILLS["new-plane-module"].text
+        assert text.index("Read the project structure first") < text.index("plans/*/roadmap.md")
+        assert "ask which" in text.lower()
+        assert "preview" in text.lower()
+        assert "ambiguous" in text.lower()
+        assert "Never delete" in text
+
 
 @pytest.mark.unit
 class TestServerSurface:
-    def test_tools_list_has_exactly_the_five_tools(self):
+    def test_tools_list_has_the_supported_tools(self):
         async def check(client):
             return {tool.name for tool in (await client.list_tools()).tools}
 
@@ -72,16 +80,20 @@ class TestServerSurface:
             "get_plane_task",
             "list_plane_modules",
             "create_plane_task",
+            "create_plane_module",
+            "get_plane_module",
+            "add_plane_task_relation",
+            "update_plane_task",
             "get_skill",
         }
 
-    def test_server_instructions_name_both_skills(self):
+    def test_server_instructions_name_all_skills(self):
         async def check(client):
             return client.instructions
 
         text = run_with_client(check)
 
-        assert "new-plane-task" in text and "ship-plane-task" in text
+        assert all(name in text for name in ("new-plane-module", "new-plane-task", "ship-plane-task"))
 
     def test_get_skill_returns_the_same_text_as_the_resource(self):
         async def check(client):

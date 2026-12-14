@@ -12,9 +12,10 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import anyio
-from mcp.server.mcpserver.exceptions import ToolError
 import pytest
+import requests
 from mcp import Client
+from mcp.server.mcpserver.exceptions import ToolError
 
 from plane.db.models import (
     APIToken,
@@ -639,6 +640,75 @@ class TestCreatePlaneTaskModule:
         assert Issue.objects.filter(pk=result["id"]).exists()
         assert len(result["warnings"]) == 1 and "could not be added to the module" in result["warnings"][0]
         assert ModuleIssue.objects.filter(issue_id=result["id"]).count() == 0
+
+
+@pytest.mark.contract
+def test_module_roadmap_round_trip(
+    mcp_env, workspace, project, states, labels, create_user, activity_tasks, monkeypatch
+):
+    enable_modules(project)
+    Project.objects.filter(pk=project.pk).update(default_assignee=create_user)
+    locator = {"workspace_slug": workspace.slug, "project_id": str(project.id)}
+    dates = {"start_date": "2027-01-01", "target_date": "2027-02-01"}
+    module = structured(
+        call_tool(
+            "create_plane_module",
+            {**locator, **dates, "name": "Roadmap", "description": "Roadmap: plans/project/roadmap.md"},
+        )
+    )
+    module_locator = {**locator, "module_id": module["id"]}
+    titles = ["P1 · Prepare", "P2 · Build", "P2 · api: Add the endpoint"]
+
+    def create(index, **extra):
+        return structured(
+            call_tool(
+                "create_plane_task",
+                {
+                    **module_locator,
+                    "title": titles[index],
+                    "description": "## Goal\nShip the roadmap.",
+                    "type": "feature",
+                    "external_id": f"{module['id']}:{('P1', 'P2', 'P2:api')[index]}",
+                    **extra,
+                },
+            )
+        )
+
+    first = create(0)
+    second = create(1)
+    child = create(2, parent_key=second["key"], repository=REMOTE)
+    assert create(2, parent_key=second["key"], repository=REMOTE)["id"] == child["id"]
+    structured(
+        call_tool("add_plane_task_relation", {**locator, "task_id": second["id"], "related_task_id": first["id"]})
+    )
+
+    writes = []
+    original_request = requests.Session.request
+
+    def request(session, method, url, **kwargs):
+        if method != "GET":
+            writes.append(method)
+        return original_request(session, method, url, **kwargs)
+
+    monkeypatch.setattr(requests.Session, "request", request)
+    loaded = structured(call_tool("get_plane_module", module_locator))
+    assert loaded["id"] == module["id"]
+    assert loaded["url"] == module["url"]
+    assert loaded["status"] == "planned"
+    assert loaded["lead"] == str(create_user.id)
+    assert {field: loaded[field] for field in dates} == dates
+    tasks = {task["title"]: task for task in loaded["tasks"]}
+    assert set(tasks) == set(titles)
+    assert [tasks[title]["id"] for title in titles] == [first["id"], second["id"], child["id"]]
+    assert [tasks[title]["phase"] for title in titles] == [1, 2, None]
+    assert tasks[titles[2]]["parent_id"] == second["id"]
+    assert tasks[titles[2]]["repository"] == "plane-mini/api"
+    assert [tasks[title]["blocked_by"] for title in titles] == [[], [first["key"]], []]
+    structured(
+        call_tool("add_plane_task_relation", {**locator, "task_id": second["id"], "related_task_id": first["id"]})
+    )
+    assert not Issue.objects.filter(project=project, assignees__isnull=False).exists()
+    assert writes == []
 
 
 @pytest.mark.contract

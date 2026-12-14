@@ -28,6 +28,12 @@ API_PREFIX = "/api/v1/"
 MAX_PAGES = 10
 
 
+class ExistingTaskError(ToolError):
+    def __init__(self, task_id: str):
+        super().__init__("A task with this external ID already exists.")
+        self.task_id = uuid_segment(task_id)
+
+
 def path_segment(value: str) -> str:
     """Encode a value for use as one URL path segment."""
     return quote(str(value), safe="")
@@ -52,6 +58,9 @@ class PlaneApi:
 
     def post(self, path: str, json_body: dict[str, Any], params: dict[str, Any] | None = None) -> Any:
         return self._request("POST", path, params=params, json_body=json_body)
+
+    def patch(self, path: str, json_body: dict[str, Any]) -> Any:
+        return self._request("PATCH", path, json_body=json_body)
 
     def get_all(self, path: str, params: dict[str, Any] | None = None) -> list[Any]:
         """Return the results of every page of a paginated list, up to MAX_PAGES pages."""
@@ -96,6 +105,17 @@ class PlaneApi:
             raise ToolError(RATE_LIMIT_MESSAGE)
         if status == 400:
             raise ToolError(f"Plane rejected the request: {_error_text(response)}")
+        if status == 409 and method == "POST" and path.endswith("/work-items/"):
+            try:
+                body = response.json()
+            except ValueError:
+                body = None
+            if (
+                isinstance(body, dict)
+                and body.get("error") == "Issue with the same external id and external source already exists"
+                and isinstance(body.get("id"), str)
+            ):
+                raise ExistingTaskError(body["id"])
         raise ToolError(UNAVAILABLE_MESSAGE)
 
 

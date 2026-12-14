@@ -12,8 +12,6 @@ from plane_mcp import skills
 
 from .rpc import SKILLS_EXTENSION, legacy_call, modern_call
 
-SHIP_URI = "skill://ship-plane-task/SKILL.md"
-
 
 @pytest.mark.unit
 class TestModernRevision:
@@ -21,10 +19,11 @@ class TestModernRevision:
         result = modern_call(http, running_server.mcp_url, "server/discover").json()["result"]
 
         assert SKILLS_EXTENSION in result["capabilities"]["extensions"]
+        assert "new-plane-module" in result["instructions"]
         assert "new-plane-task" in result["instructions"]
         assert "ship-plane-task" in result["instructions"]
 
-    def test_skills_list_returns_both_entries_with_cache_fields(self, running_server, valid_keys, http):
+    def test_skills_list_returns_all_entries_with_cache_fields(self, running_server, valid_keys, http):
         result = modern_call(http, running_server.mcp_url, "skills/list").json()["result"]
 
         assert result["resultType"] == "complete"
@@ -32,15 +31,18 @@ class TestModernRevision:
         assert result["cacheScope"] == "public"
         assert "nextCursor" not in result or result["nextCursor"] is None
         assert [entry["uri"] for entry in result["skills"]] == [
+            "skill://new-plane-module/SKILL.md",
             "skill://new-plane-task/SKILL.md",
             "skill://ship-plane-task/SKILL.md",
         ]
 
-    def test_skills_get_returns_the_entry(self, running_server, valid_keys, http):
-        result = modern_call(http, running_server.mcp_url, "skills/get", {"uri": SHIP_URI}).json()["result"]
+    @pytest.mark.parametrize("name", ["new-plane-module", "ship-plane-task"])
+    def test_skills_get_returns_the_entry(self, running_server, valid_keys, http, name):
+        skill = skills.SKILLS[name]
+        result = modern_call(http, running_server.mcp_url, "skills/get", {"uri": skill.uri}).json()["result"]
 
         assert result["resultType"] == "complete"
-        assert result["skill"] == skills.SKILLS["ship-plane-task"].entry
+        assert result["skill"] == skill.entry
 
     def test_resources_read_matches_the_manifest(self, running_server, valid_keys, http):
         for skill in skills.SKILLS.values():
@@ -60,7 +62,7 @@ class TestModernRevision:
 
 @pytest.mark.unit
 class TestLegacyRevisionFallback:
-    def test_initialize_instructions_name_both_skills(self, running_server, valid_keys, http):
+    def test_initialize_instructions_name_all_skills(self, running_server, valid_keys, http):
         result = legacy_call(
             http,
             running_server.mcp_url,
@@ -68,6 +70,7 @@ class TestLegacyRevisionFallback:
             {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}},
         ).json()["result"]
 
+        assert "new-plane-module" in result["instructions"]
         assert "new-plane-task" in result["instructions"]
         assert "ship-plane-task" in result["instructions"]
 
@@ -76,9 +79,10 @@ class TestLegacyRevisionFallback:
 
         assert "get_skill" in {tool["name"] for tool in result["tools"]}
 
-    def test_get_skill_returns_the_skill_file_text(self, running_server, valid_keys, http):
+    @pytest.mark.parametrize("name", ["new-plane-module", "ship-plane-task"])
+    def test_get_skill_returns_the_skill_file_text(self, running_server, valid_keys, http, name):
         result = legacy_call(
-            http, running_server.mcp_url, "tools/call", {"name": "get_skill", "arguments": {"name": "ship-plane-task"}}
+            http, running_server.mcp_url, "tools/call", {"name": "get_skill", "arguments": {"name": name}}
         ).json()["result"]
 
-        assert result["content"][0]["text"] == skills.SKILLS["ship-plane-task"].text
+        assert result["content"][0]["text"] == skills.SKILLS[name].text
