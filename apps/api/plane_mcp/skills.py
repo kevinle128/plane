@@ -2,12 +2,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
-"""The two skills of the Plane MCP and the Skills extension that serves them.
+"""The skills of the Plane MCP and the Skills extension that serves them.
 
 A client that supports the Skills extension (protocol revision 2026-07-28)
 discovers it through server/discover and reads the files through skills/list,
 skills/get and resources/read. Other clients use the fallback: the server
-instructions name both skills and the get_skill tool returns their text.
+instructions list the skills and the get_skill tool returns their text.
 The MCP SDK ships no server-side Skills helper yet, so the extension is written here.
 """
 
@@ -65,7 +65,8 @@ SKILLS_BY_URI: dict[str, Skill] = {skill.uri: skill for skill in SKILLS.values()
 
 def instructions() -> str:
     lines = [
-        "Plane MCP. Tools: search_plane_tasks, get_plane_task, list_plane_modules, create_plane_task, get_skill.",
+        "Plane MCP. Tools: search_plane_tasks, get_plane_task, list_plane_modules, create_plane_task, "
+        "create_plane_module, get_plane_module, add_plane_task_relation, update_plane_task, get_skill.",
         "Skills (load one with the Skills extension, or call get_skill(name) and follow the text):",
         *(f"- {skill.name}: {skill.description}" for skill in SKILLS.values()),
     ]
