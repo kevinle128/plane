@@ -19,11 +19,12 @@
 
 /**
  * Person Name Pattern (for first_name, last_name)
- * Allows: Unicode letters (\p{L}), spaces, hyphens, apostrophes
+ * Allows: Unicode letters (\p{L}), numbers (\p{N}), spaces, dots, underscores, hyphens, apostrophes
  * Use case: Accommodates international names like "José", "李明", "محمد", "Müller"
  * Blocks: Injection-risk characters and special symbols
  */
-export const PERSON_NAME_REGEX = /^[\p{L}\s'-]+$/u;
+// Digits, dots and underscores are allowed so an account name such as "anhld1" or "new.person" is a valid name.
+export const PERSON_NAME_REGEX = /^[\p{L}\p{N}\s'._-]+$/u;
 
 /**
  * Display Name Pattern (for display_name, usernames)
@@ -83,7 +84,7 @@ export const validatePersonName = (name: string): boolean | string => {
   }
 
   if (!PERSON_NAME_REGEX.test(name)) {
-    return "Names can only contain letters, spaces, hyphens, and apostrophes";
+    return "Names can only contain letters, numbers, spaces, dots, underscores, hyphens, and apostrophes";
   }
 
   return true;
