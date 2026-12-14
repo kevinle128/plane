@@ -22,7 +22,15 @@ spec:
       containers:
         - name: worker
           image: ghcr.io/kevinle128/plane-api
-          command: [./bin/docker-entrypoint-worker.sh]
+          # Celery starts one process per node CPU by default; on the shared node that does not fit
+          # the 1Gi limit and the pod is OOM-killed. Two processes are enough for one team.
+          command:
+            - /bin/sh
+            - -c
+            - >-
+              python manage.py wait_for_db &&
+              python manage.py wait_for_migrations &&
+              exec celery -A plane worker -l info --concurrency=2
           envFrom:
             - configMapRef: { name: plane-config }
             - secretRef: { name: plane-env }
