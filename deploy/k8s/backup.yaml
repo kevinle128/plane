@@ -52,7 +52,9 @@ spec:
                 - |
                   set -eu
                   # Drop partial dumps left by failed runs, and this run's partial on failure.
-                  rm -f /backups/*.partial
+                  # Only partials older than activeDeadlineSeconds: a newer one may belong to
+                  # an overlapping Job (e.g. one created by hand from this CronJob).
+                  find /backups -maxdepth 1 -name '*.partial' -mmin +60 -exec rm -f {} +
                   file="/backups/plane-$(date +%Y%m%d-%H%M%S).dump"
                   trap 'rm -f "$file.partial"' EXIT
                   pg_dump -Fc -f "$file.partial"
