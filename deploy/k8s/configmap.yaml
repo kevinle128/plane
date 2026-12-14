@@ -28,6 +28,9 @@ data:
   LIVE_BASE_URL: ""
   LIVE_BASE_PATH: "/live"
   GUNICORN_WORKERS: "2"
+  # Per API key. Agents call the API through the Plane MCP, and one MCP tool call makes several
+  # API requests, so the default 60/minute stops a run that creates a module with its tasks.
+  API_KEY_RATE_LIMIT: "600/minute"
   POSTGRES_HOST: postgres
   POSTGRES_PORT: "5432"
   REDIS_URL: redis://valkey:6379/
