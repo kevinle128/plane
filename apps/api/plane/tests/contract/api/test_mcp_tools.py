@@ -22,6 +22,8 @@ from plane.db.models import (
     IssueComment,
     IssueLabel,
     IssueRelation,
+    Module,
+    ModuleIssue,
     Label,
     Project,
     ProjectMember,
@@ -445,6 +447,170 @@ class TestCreatePlaneTask:
         result = self.create(workspace, project, target_date="not-a-date")
 
         assert "Plane rejected the request" in error_text(result)
+
+
+def enable_modules(project):
+    Project.objects.filter(pk=project.pk).update(module_view=True)
+
+
+@pytest.mark.contract
+class TestListPlaneModules:
+    def list(self, workspace, project):
+        return structured(
+            call_tool("list_plane_modules", {"workspace_slug": workspace.slug, "project_id": str(project.id)})
+        )
+
+    def test_a_project_without_modules_enabled_lists_none(self, mcp_env, workspace, project):
+        Module.objects.create(name="Wallet", project=project, workspace=workspace)
+
+        assert self.list(workspace, project) == {"modules_enabled": False, "modules": []}
+
+    def test_lists_active_modules_with_lead_and_leaves_archived_ones_out(
+        self, mcp_env, workspace, project, create_user
+    ):
+        enable_modules(project)
+        module = Module.objects.create(
+            name="Wallet",
+            description="Top-up and balance",
+            status="in-progress",
+            lead=create_user,
+            project=project,
+            workspace=workspace,
+        )
+        Module.objects.create(name="Old", project=project, workspace=workspace, archived_at="2026-01-01T00:00:00Z")
+
+        assert self.list(workspace, project) == {
+            "modules_enabled": True,
+            "modules": [
+                {
+                    "id": str(module.id),
+                    "name": "Wallet",
+                    "description": "Top-up and balance",
+                    "status": "in-progress",
+                    "lead": create_user.display_name,
+                }
+            ],
+        }
+
+    def test_a_module_without_a_lead_has_no_lead_name(self, mcp_env, workspace, project):
+        enable_modules(project)
+        Module.objects.create(name="Wallet", project=project, workspace=workspace)
+
+        assert self.list(workspace, project)["modules"][0]["lead"] is None
+
+    def test_modules_on_a_later_page_are_listed(self, mcp_env, workspace, project):
+        enable_modules(project)
+        for number in range(105):
+            Module.objects.create(name=f"module-{number:03d}", project=project, workspace=workspace)
+
+        assert len(self.list(workspace, project)["modules"]) == 105
+
+    def test_a_project_the_caller_cannot_access_is_refused(self, mcp_env, workspace, project, create_user):
+        enable_modules(project)
+        ProjectMember.objects.filter(project=project, member=create_user).delete()
+
+        assert NO_ACCESS_MESSAGE in error_text(
+            call_tool("list_plane_modules", {"workspace_slug": workspace.slug, "project_id": str(project.id)})
+        )
+
+
+@pytest.mark.contract
+class TestGetPlaneTaskModules:
+    def get(self, workspace, task):
+        return structured(
+            call_tool("get_plane_task", {"key": f"TP-{task.sequence_id}", "workspace_slug": workspace.slug})
+        )
+
+    def test_shows_the_modules_that_hold_the_task(self, mcp_env, workspace, project, states, create_user):
+        enable_modules(project)
+        task = make_issue(project, workspace, states["started"], "Fix wallet rounding", create_user)
+        wallet = Module.objects.create(name="Wallet", project=project, workspace=workspace)
+        Module.objects.create(name="Export", project=project, workspace=workspace)
+        ModuleIssue.objects.create(module=wallet, issue=task, project=project, workspace=workspace)
+
+        assert self.get(workspace, task)["modules"] == [{"id": str(wallet.id), "name": "Wallet"}]
+
+    def test_a_project_without_modules_enabled_shows_none(self, mcp_env, workspace, project, states, create_user):
+        task = make_issue(project, workspace, states["started"], "Fix wallet rounding", create_user)
+        wallet = Module.objects.create(name="Wallet", project=project, workspace=workspace)
+        ModuleIssue.objects.create(module=wallet, issue=task, project=project, workspace=workspace)
+
+        assert self.get(workspace, task)["modules"] == []
+
+
+@pytest.mark.contract
+class TestCreatePlaneTaskModule:
+    @pytest.fixture(autouse=True)
+    def modules_enabled(self, project):
+        enable_modules(project)
+
+    def create(self, workspace, project, **extra):
+        return call_tool(
+            "create_plane_task",
+            {
+                "workspace_slug": workspace.slug,
+                "project_id": str(project.id),
+                "title": "Fix wallet top-up rounding",
+                "description": "## Goal\nRound half up.",
+                "type": "bug",
+                **extra,
+            },
+        )
+
+    def test_the_task_is_added_to_the_module(self, mcp_env, workspace, project, states, labels, activity_tasks):
+        module = Module.objects.create(name="Wallet", project=project, workspace=workspace)
+
+        with patch("plane.api.views.module.issue_activity"):
+            result = structured(self.create(workspace, project, module_id=str(module.id)))
+
+        assert result["warnings"] == []
+        assert ModuleIssue.objects.filter(module=module, issue_id=result["id"]).count() == 1
+
+    def test_a_module_of_another_project_creates_nothing(self, mcp_env, workspace, project, states, labels):
+        other = Project.objects.create(name="Other", identifier="OT", workspace=workspace)
+        foreign = Module.objects.create(name="Foreign", project=other, workspace=workspace)
+
+        assert NO_ACCESS_MESSAGE in error_text(self.create(workspace, project, module_id=str(foreign.id)))
+        assert Issue.objects.filter(project=project).count() == 0
+
+    def test_an_archived_module_creates_nothing(self, mcp_env, workspace, project, states, labels):
+        module = Module.objects.create(
+            name="Old", project=project, workspace=workspace, archived_at="2026-01-01T00:00:00Z"
+        )
+
+        assert NO_ACCESS_MESSAGE in error_text(self.create(workspace, project, module_id=str(module.id)))
+        assert Issue.objects.filter(project=project).count() == 0
+
+    def test_a_project_without_modules_enabled_creates_nothing(self, mcp_env, workspace, project, states, labels):
+        Project.objects.filter(pk=project.pk).update(module_view=False)
+        module = Module.objects.create(name="Wallet", project=project, workspace=workspace)
+
+        assert "Modules are not enabled" in error_text(self.create(workspace, project, module_id=str(module.id)))
+        assert Issue.objects.filter(project=project).count() == 0
+        assert ModuleIssue.objects.filter(module=module).count() == 0
+
+    def test_an_invalid_module_id_creates_nothing(self, mcp_env, workspace, project, states, labels):
+        assert "not a valid id" in error_text(self.create(workspace, project, module_id="not-a-uuid"))
+        assert Issue.objects.filter(project=project).count() == 0
+
+    def test_a_failed_module_add_keeps_the_task_and_warns(
+        self, mcp_env, workspace, project, states, labels, activity_tasks, monkeypatch
+    ):
+        module = Module.objects.create(name="Wallet", project=project, workspace=workspace)
+        original_post = server.PlaneApi.post
+
+        def post(self, path, json_body, params=None):
+            if path.endswith("/module-issues/"):
+                raise ToolError("Plane rate limit reached; try again in a minute.")
+            return original_post(self, path, json_body, params)
+
+        monkeypatch.setattr(server.PlaneApi, "post", post)
+
+        result = structured(self.create(workspace, project, module_id=str(module.id)))
+
+        assert Issue.objects.filter(pk=result["id"]).exists()
+        assert len(result["warnings"]) == 1 and "could not be added to the module" in result["warnings"][0]
+        assert ModuleIssue.objects.filter(issue_id=result["id"]).count() == 0
 
 
 @pytest.mark.contract

@@ -26,6 +26,7 @@ OPEN_STATE_GROUPS = "backlog,unstarted,started"
 MAX_PROJECTS_PER_SEARCH = 10
 MAX_RELATED_TASKS = 20
 MAX_SEARCH_LIMIT = 100
+MAX_DESCRIPTION_CHARS = 200
 # Project identifiers may hold any character Plane accepts (Unicode included) except
 # "/" and the characters Plane forbids; Plane strips the ends, so spaces (Unicode
 # included, line breaks excluded) are only internal. The sequence number is ASCII digits.
@@ -103,6 +104,34 @@ def _project_tasks(api: PlaneApi, project: dict[str, Any], query: str, limit: in
             }
         )
     return tasks
+
+
+def _project_path(workspace_slug: str, project_id: str) -> str:
+    return f"/api/v1/workspaces/{path_segment(workspace_slug)}/projects/{uuid_segment(project_id)}"
+
+
+def _short(text: str | None) -> str:
+    text = " ".join((text or "").split())
+    return text if len(text) <= MAX_DESCRIPTION_CHARS else text[: MAX_DESCRIPTION_CHARS - 1] + "…"
+
+
+def _active_modules(api: PlaneApi, project_path: str) -> list[dict[str, Any]]:
+    """The non-archived modules of a project; the list endpoint leaves archived ones out."""
+    return api.get_all(f"{project_path}/modules/", {"per_page": 100})
+
+
+def _task_modules(api: PlaneApi, project_path: str, task_id: str) -> list[dict[str, str]]:
+    """The modules that hold a task. Plane's public API has no per-task module list, so read each module's items."""
+    if not api.get(f"{project_path}/")["module_view"]:
+        return []
+    found = []
+    for module in _active_modules(api, project_path):
+        items = api.get_all(
+            f"{project_path}/modules/{uuid_segment(module['id'])}/module-issues/", {"fields": "id", "per_page": 100}
+        )
+        if any(item["id"] == task_id for item in items):
+            found.append({"id": module["id"], "name": module["name"]})
+    return found
 
 
 @mcp.tool()
@@ -185,7 +214,7 @@ def _related_tasks(api: PlaneApi, workspace_slug: str, relations: dict[str, Any]
 
 @mcp.tool()
 def get_plane_task(ctx: Context, key: str, workspace_slug: str) -> dict[str, Any]:
-    """Get one Plane task by its key (for example NT-42) with its comments and related tasks."""
+    """Get one Plane task by its key (for example NT-42) with its comments, related tasks and modules."""
     api = _api(ctx)
     task = _by_key(api, workspace_slug, key)
     slug = path_segment(workspace_slug)
@@ -219,6 +248,40 @@ def get_plane_task(ctx: Context, key: str, workspace_slug: str) -> dict[str, Any
             for comment in comments
         ],
         "relations": _related_tasks(api, workspace_slug, relations),
+        "modules": _task_modules(api, f"/api/v1/workspaces/{slug}/projects/{project_id}", task["id"]),
+    }
+
+
+@mcp.tool()
+def list_plane_modules(ctx: Context, workspace_slug: str, project_id: str) -> dict[str, Any]:
+    """List the modules of a Plane project.
+
+    `modules_enabled` is false when the project does not use modules; then `modules` is empty and a task must
+    not be given a module. Archived modules are left out.
+    """
+    api = _api(ctx)
+    project_path = _project_path(workspace_slug, project_id)
+    if not api.get(f"{project_path}/")["module_view"]:
+        return {"modules_enabled": False, "modules": []}
+
+    modules = _active_modules(api, project_path)
+    lead_ids = {module["lead"] for module in modules if module.get("lead")}
+    lead_names: dict[str, str | None] = {}
+    if lead_ids:
+        members = api.get(f"{project_path}/members/") or []
+        lead_names = {member["id"]: member.get("display_name") for member in members}
+    return {
+        "modules_enabled": True,
+        "modules": [
+            {
+                "id": module["id"],
+                "name": module["name"],
+                "description": _short(module.get("description")),
+                "status": module.get("status"),
+                "lead": lead_names.get(module.get("lead")),
+            }
+            for module in modules
+        ],
     }
 
 
@@ -233,14 +296,15 @@ def create_plane_task(
     priority: TaskPriority = "none",
     parent_key: str | None = None,
     target_date: str | None = None,
+    module_id: str | None = None,
 ) -> dict[str, Any]:
     """Create a Plane task. `description` is Markdown with the template headings from the new-plane-task skill.
 
-    The task is left unassigned. Returns its key, id and link, and warnings (for example a missing type label).
+    The task is left unassigned. Give `module_id` (from list_plane_modules) to add it to a module. Returns its
+    key, id and link, and warnings (for example a missing type label, or a module that could not be set).
     """
     api = _api(ctx)
-    slug = path_segment(workspace_slug)
-    project_path = f"/api/v1/workspaces/{slug}/projects/{uuid_segment(project_id)}"
+    project_path = _project_path(workspace_slug, project_id)
     warnings: list[str] = []
 
     labels = api.get_all(f"{project_path}/labels/", {"per_page": 100})
@@ -259,11 +323,23 @@ def create_plane_task(
         body["target_date"] = target_date
     if parent_key:
         body["parent"] = _by_key(api, workspace_slug, parent_key)["id"]
-
     # Read the project before the write: a failure here must not leave a created task behind.
     project = api.get(f"{project_path}/")
+    module_path = None
+    if module_id:
+        if not project["module_view"]:
+            raise ToolError("Modules are not enabled for this project; create the task without a module.")
+        # Reading the module first makes a module of another project, or an archived one, create nothing.
+        module_path = f"{project_path}/modules/{uuid_segment(module_id)}"
+        api.get(f"{module_path}/")
+
     created = api.post(f"{project_path}/work-items/", body, {"default_assignee": "false"})
     key = f"{project['identifier']}-{created['sequence_id']}"
+    if module_path:
+        try:
+            api.post(f"{module_path}/module-issues/", {"issues": [created["id"]]})
+        except ToolError as error:
+            warnings.append(f"the task was created but could not be added to the module: {error}")
     return {"key": key, "id": created["id"], "url": _task_url(workspace_slug, key), "warnings": warnings}
 
 

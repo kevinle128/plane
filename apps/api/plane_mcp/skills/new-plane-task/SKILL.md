@@ -8,7 +8,7 @@ description: Create a Plane task that another agent can pick up and finish witho
 A good task is short, self-contained, has one outcome, a testable "Done means", and states its edge cases.
 Create the task only after the user confirms the preview.
 
-Tools (Plane MCP): `search_plane_tasks`, `create_plane_task`, `get_plane_task`.
+Tools (Plane MCP): `search_plane_tasks`, `list_plane_modules`, `create_plane_task`, `get_plane_task`.
 
 ## Steps
 
@@ -17,11 +17,19 @@ Tools (Plane MCP): `search_plane_tasks`, `create_plane_task`, `get_plane_task`.
    - No project: stop. Tell the user: "Ask a Plane admin to add this repository to a project."
    - The tool asks the user to sign in to Plane: stop, and show that text to the user.
    - One project: use it. More than one: ask in step 3.
+   Then call `list_plane_modules` for the chosen project (when there is more than one project, after the user
+   picks one in step 3). If `modules_enabled` is false or `modules` is empty, the task gets no module: skip
+   every module rule below. Otherwise find the module in step 3.
 2. **Draft.** Build a first draft from what the user wrote, the current chat, and a quick read-only look at the
    repository. Do not change files. Put real file and module names in Context.
 3. **Ask once for the gaps.** In one message, ask only for the required parts that are still missing or unclear:
    Goal, Scope, Done means, Verification, and the project when there is more than one. Give a suggested answer
    for each, so that the user can reply "ok". Ask about edge cases that are not stated.
+   When the project has modules, the same message covers the module. Propose one from the context: the module of
+   the task already linked to this conversation (call `get_plane_task` and read `modules`), or the module whose
+   name or description matches the request. Ask the user to confirm it. If nothing matches, list the modules
+   (name and short description) and ask the user to choose one, or "no module". Never pick a module without
+   the user's confirmation.
 4. **Readiness check.** Change the draft until all of these are true:
    - A new agent needs nothing from this chat to do the task.
    - The task has one outcome.
@@ -30,9 +38,10 @@ Tools (Plane MCP): `search_plane_tasks`, `create_plane_task`, `get_plane_task`.
    - No vague words ("improve", "handle properly") unless the text says what they mean.
 5. **Duplicate check.** Call `search_plane_tasks` with the chosen `workspace_slug` and `project_id` and a few
    words of the title. If an open task looks the same, show its key and title and ask whether to continue.
-6. **Preview.** Show the full task: project, title, type, priority, and the description. Wait for "yes".
-7. **Create.** Call `create_plane_task`. Tell the user the key and the link. If the result has warnings, tell
-   the user.
+6. **Preview.** Show the full task: project, module (or "no module"), title, type, priority, and the
+   description. Wait for "yes".
+7. **Create.** Call `create_plane_task`, with `module_id` set to the chosen module (leave it out for no
+   module). Tell the user the key and the link. If the result has warnings, tell the user.
 
 ## Fields
 
@@ -42,6 +51,7 @@ Tools (Plane MCP): `search_plane_tasks`, `create_plane_task`, `get_plane_task`.
 | Type | `bug`, `feature`, `chore` or `docs`. |
 | Priority | `urgent`, `high`, `medium`, `low` or `none`. Default `none`. |
 | Assignee | Do not set one. The person who picks the task in Paseo does the work. |
+| Module | Only when the project has modules. The module the user confirmed, or none. |
 | Parent, target date | Only when the user gives them. |
 
 ## Description
