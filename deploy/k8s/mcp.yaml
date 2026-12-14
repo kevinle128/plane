@@ -31,9 +31,6 @@ spec:
             - configMapRef: { name: plane-config }
           env:
             - { name: PLANE_MCP_API_URL, value: "http://api:8000" }
-            # Host headers the MCP accepts: the tailscale serve address (with and without the
-            # port) and the local names used by probes and port-forwards.
-            - { name: PLANE_MCP_ALLOWED_HOSTS, value: "vtc.taildae6a9.ts.net:8131,vtc.taildae6a9.ts.net,localhost:*,127.0.0.1:*" }
           startupProbe:
             tcpSocket: { port: http }
             periodSeconds: 5
