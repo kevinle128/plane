@@ -92,6 +92,12 @@ WEBHOOK_ALLOWED_HOSTS = _parse_allowed_hosts("WEBHOOK_ALLOWED_HOSTS")
 AGENT_GIT_ALLOWED_IPS = _parse_allowed_ips("AGENT_GIT_ALLOWED_IPS")
 AGENT_GIT_ALLOWED_HOSTS = _parse_allowed_hosts("AGENT_GIT_ALLOWED_HOSTS")
 
+# Extension hosts (Agent-Memory now). Same format as the webhook allowlists
+# above. Only the instance operator sets them; a private Agent-Memory URL is
+# refused unless it is listed.
+EXTENSION_ALLOWED_IPS = _parse_allowed_ips("EXTENSION_ALLOWED_IPS")
+EXTENSION_ALLOWED_HOSTS = _parse_allowed_hosts("EXTENSION_ALLOWED_HOSTS")
+
 # Webhook disallowed domains — comma-separated hostnames. Webhooks targeting
 # these domains or any of their subdomains are rejected (the request host is
 # always appended at validation time as a loop-back guard). Empty by default
@@ -390,6 +396,7 @@ CELERY_IMPORTS = (
     "plane.bgtasks.file_asset_task",
     "plane.bgtasks.email_notification_task",
     "plane.bgtasks.cleanup_task",
+    "plane.bgtasks.auto_state_activity_task",
     "plane.license.bgtasks.telemetry_metrics",
     # management tasks
     "plane.bgtasks.dummy_data_task",

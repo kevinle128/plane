@@ -120,3 +120,18 @@ from .agent_run import (
     AgentRunTurn,
     AgentRunTurnStatus,
 )
+
+from .extension import (
+    ExtensionWebhookDelivery,
+    WorkspaceAutomationSetting,
+    WorkspaceExtension,
+    WorkspaceExtensionKind,
+    WorkspaceExtensionStatus,
+)
+
+from .work_item_session import (
+    WorkItemAutoStateChange,
+    WorkItemAutoStateReason,
+    WorkItemSession,
+    WorkItemSessionState,
+)

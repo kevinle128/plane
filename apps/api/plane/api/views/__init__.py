@@ -74,3 +74,7 @@ from .repository_lookup import UserRepositoryProjectsEndpoint, UserWorkspacesEnd
 from .invite import WorkspaceInvitationsViewset
 
 from .sticky import StickyViewSet
+
+from .agent_memory_webhook import AgentMemoryWebhookEndpoint
+
+from .agent_session import AgentSessionRecapEndpoint

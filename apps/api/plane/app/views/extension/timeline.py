@@ -1,0 +1,60 @@
+# Copyright (c) 2023-present Plane Software, Inc. and contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+# See the LICENSE file for details.
+
+"""Read endpoint of the work item Timeline tab (agent sessions and automatic state changes)."""
+
+# Third party imports
+from rest_framework import status
+from rest_framework.response import Response
+
+# Module imports
+from plane.app.permissions import ROLE, allow_permission
+from plane.app.serializers.extension import WorkItemAutoStateChangeSerializer, WorkItemSessionSerializer
+from plane.app.views.agent.runs import IssueRunBaseEndpoint
+from plane.db.models import ProjectMember, WorkItemAutoStateChange, WorkItemSession, WorkspaceMember
+
+
+class WorkItemTimelineEndpoint(IssueRunBaseEndpoint):
+    """Same access rules as the work item comments (project membership, guest visibility)."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
+    def get(self, request, slug, project_id, issue_id):
+        error = self.issue_error(request, slug, project_id, issue_id)
+        if error:
+            return error
+        # A project guest does not see emails, even when their workspace role is higher.
+        show_email = (
+            ProjectMember.objects.filter(
+                workspace__slug=slug,
+                project_id=project_id,
+                member=request.user,
+                is_active=True,
+                role__gt=ROLE.GUEST.value,
+            ).exists()
+            or WorkspaceMember.objects.filter(
+                workspace__slug=slug, member=request.user, is_active=True, role=ROLE.ADMIN.value
+            ).exists()
+        )
+        sessions = (
+            WorkItemSession.objects.filter(
+                workspace__slug=slug,
+                project_id=project_id,
+                issue_id=issue_id,
+                first_webhook_at__isnull=False,
+            )
+            .select_related("user")
+            .order_by("started_at", "created_at")
+        )
+        changes = (
+            WorkItemAutoStateChange.objects.filter(workspace__slug=slug, project_id=project_id, issue_id=issue_id)
+            .select_related("session")
+            .order_by("created_at")
+        )
+        return Response(
+            {
+                "sessions": WorkItemSessionSerializer(sessions, many=True, context={"show_email": show_email}).data,
+                "state_changes": WorkItemAutoStateChangeSerializer(changes, many=True).data,
+            },
+            status=status.HTTP_200_OK,
+        )

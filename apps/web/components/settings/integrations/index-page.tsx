@@ -8,11 +8,12 @@ import { observer } from "mobx-react";
 import Link from "next/link";
 import useSWR from "swr";
 import { useTranslation } from "@plane/i18n";
-import { AGENT_HARNESSES } from "@plane/constants";
+import { AGENT_HARNESSES, EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
 import type { TAgentGitProvider } from "@plane/types";
 import { SettingsHeading } from "@/components/settings/heading";
 import { useAgent } from "@/hooks/store/use-agent";
 import { useAgentGit } from "@/hooks/store/use-agent-git";
+import { useUserPermissions } from "@/hooks/store/user";
 import {
   AgentGitConnectionsError,
   AgentGitProviderIcon,
@@ -20,6 +21,8 @@ import {
   agentGitConnectionsKey,
   agentGitProviderLabel,
 } from "./git/provider-meta";
+import { ExtensionsSection } from "./extensions/extensions-section";
+import { TaskAutomationSection } from "./extensions/task-automation-section";
 import { HarnessCard } from "./harness/harness-card";
 import { AgentsLoadError, useWorkspaceAgents } from "./harness/workspace-agents";
 
@@ -42,6 +45,8 @@ export const IntegrationsIndexPage = observer(function IntegrationsIndexPage({ w
   const { getAgent } = useAgent();
   const agents = useWorkspaceAgents(workspaceSlug);
   const hasAgentsError = !!agents.error && !agents.isLoading;
+  const { allowPermissions } = useUserPermissions();
+  const canEdit = allowPermissions([EUserPermissions.ADMIN], EUserPermissionsLevel.WORKSPACE);
 
   return (
     <div className="flex w-full flex-col gap-6">
@@ -97,6 +102,8 @@ export const IntegrationsIndexPage = observer(function IntegrationsIndexPage({ w
           ))}
         </div>
       </section>
+      <ExtensionsSection workspaceSlug={workspaceSlug} canEdit={canEdit} />
+      <TaskAutomationSection workspaceSlug={workspaceSlug} canEdit={canEdit} />
     </div>
   );
 });
