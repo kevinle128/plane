@@ -17,11 +17,12 @@ from rest_framework.response import Response
 from plane.app.permissions import ROLE, allow_permission
 from plane.app.serializers.extension import ExtensionSerializer, serialize_extension
 from plane.app.views.base import BaseAPIView
-from plane.db.models import ProjectMember, Workspace, WorkspaceAutomationSetting, WorkspaceMember
+from plane.db.models import Project, ProjectMember, Workspace, WorkspaceAutomationSetting, WorkspaceMember
 from plane.db.models import WorkItemMergeRequestEvent, WorkspaceExtension
 from plane.extensions import agent_memory_settings as settings_service
 from plane.extensions import git_event_hub_settings as hub_service
 from plane.extensions.common import ExtensionError
+from plane.extensions.merge_requests import branch_key
 
 
 def error_response(error):
@@ -167,20 +168,34 @@ class GitEventHubDeliveriesEndpoint(BaseAPIView):
 
     @staticmethod
     def _visible_project_ids(user, slug):
-        """Projects whose task keys ``user`` may see: all for an admin, else the active memberships."""
+        """``(open, restricted)`` project ids whose task keys ``user`` may see, or None for an admin.
+
+        ``open`` projects show every task key. ``restricted`` projects are those where the user is a
+        guest without ``guest_view_all_features``: only the keys of tasks they created show there.
+        """
         if WorkspaceMember.objects.filter(
             workspace__slug=slug, member=user, is_active=True, role=ROLE.ADMIN.value
         ).exists():
             return None
-        return set(
-            ProjectMember.objects.filter(
-                workspace__slug=slug, member=user, is_active=True, project__deleted_at__isnull=True
-            ).values_list("project_id", flat=True)
-        )
+        open_ids, restricted_ids = set(), set()
+        memberships = ProjectMember.objects.filter(
+            workspace__slug=slug, member=user, is_active=True, project__deleted_at__isnull=True
+        ).values_list("project_id", "role", "project__guest_view_all_features")
+        for project_id, role, guest_view_all in memberships:
+            if role == ROLE.GUEST.value and not guest_view_all:
+                restricted_ids.add(project_id)
+            else:
+                open_ids.add(project_id)
+        return open_ids, restricted_ids
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER], level="WORKSPACE")
     def get(self, request, slug):
         visible = self._visible_project_ids(request.user, slug)
+        project_by_identifier = {}
+        if visible is not None:
+            project_by_identifier = dict(
+                Project.objects.filter(workspace__slug=slug).values_list("identifier", "id")
+            )
         events = (
             WorkItemMergeRequestEvent.objects.filter(workspace__slug=slug)
             .select_related("merge_request", "merge_request__project", "merge_request__issue")
@@ -190,9 +205,22 @@ class GitEventHubDeliveriesEndpoint(BaseAPIView):
         for event in events:
             mr = event.merge_request
             linked = mr.issue is not None and mr.project is not None
-            # A member never learns the key of a task in a project they cannot open.
-            if linked and visible is not None and mr.project_id not in visible:
-                linked = False
+            branch = mr.branch
+            # A member never learns the key of a task they cannot open, neither from
+            # ``linked_key`` nor from the branch name that carries it.
+            if visible is not None:
+                open_ids, restricted_ids = visible
+                if linked:
+                    linked = mr.project_id in open_ids or (
+                        mr.project_id in restricted_ids and mr.issue.created_by_id == request.user.id
+                    )
+                    if not linked:
+                        branch = ""
+                else:
+                    key = branch_key(mr.branch)
+                    project_id = project_by_identifier.get(key[0]) if key else None
+                    if project_id is not None and project_id not in open_ids:
+                        branch = ""
             deliveries.append(
                 {
                     "id": str(event.id),
@@ -202,7 +230,7 @@ class GitEventHubDeliveriesEndpoint(BaseAPIView):
                     "kind": event.kind,
                     "repo": mr.repo,
                     "number": mr.number,
-                    "branch": mr.branch,
+                    "branch": branch,
                     "linked_key": f"{mr.project.identifier}-{mr.issue.sequence_id}" if linked else None,
                 }
             )

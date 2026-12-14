@@ -428,9 +428,45 @@ class TestDeliveries:
         client = client_for_user(member)
 
         rows = client.get(hub_url(workspace, "deliveries/")).json()["deliveries"]
-        assert [row["linked_key"] for row in rows] == [None]
+        assert [(row["linked_key"], row["branch"]) for row in rows] == [(None, "")]
 
         ProjectMember.objects.create(project=board.project, member=member, role=15, is_active=True)
+        rows = client.get(hub_url(workspace, "deliveries/")).json()["deliveries"]
+        assert [(row["linked_key"], row["branch"]) for row in rows] == [
+            (f"NT-{issue.sequence_id}", f"fix/NT-{issue.sequence_id}-x")
+        ]
+
+    def test_an_unlinked_branch_naming_a_hidden_project_is_blanked(self, api_client, workspace, create_user):
+        from plane.tests.agent_git_fixtures import client_for_user, make_workspace_user
+
+        make_board(workspace, create_user, "NT")
+        register_hub(workspace)
+        post_hub(api_client, workspace, hub_event("opened", number=1, branch="fix/NT-99-secret"))
+        post_hub(api_client, workspace, hub_event("pushed", number=2, branch="feature/no-key", minutes=1))
+        client = client_for_user(make_workspace_user(workspace, 15))
+
+        rows = client.get(hub_url(workspace, "deliveries/")).json()["deliveries"]
+        assert [row["branch"] for row in rows] == ["feature/no-key", ""]
+
+    def test_a_restricted_guest_sees_only_the_keys_of_their_own_tasks(self, api_client, workspace, create_user):
+        from plane.db.models import ProjectMember
+        from plane.tests.agent_git_fixtures import client_for_user, make_workspace_user
+
+        board = make_board(workspace, create_user, "NT")
+        board.project.guest_view_all_features = False
+        board.project.save()
+        bind_repo(board.project)
+        issue = make_issue(board)
+        register_hub(workspace)
+        post_hub(api_client, workspace, hub_event("opened", number=1, branch=f"fix/NT-{issue.sequence_id}-x"))
+        member = make_workspace_user(workspace, 15)
+        ProjectMember.objects.create(project=board.project, member=member, role=5, is_active=True)
+        client = client_for_user(member)
+
+        rows = client.get(hub_url(workspace, "deliveries/")).json()["deliveries"]
+        assert [(row["linked_key"], row["branch"]) for row in rows] == [(None, "")]
+
+        type(issue).objects.filter(pk=issue.pk).update(created_by=member)
         rows = client.get(hub_url(workspace, "deliveries/")).json()["deliveries"]
         assert [row["linked_key"] for row in rows] == [f"NT-{issue.sequence_id}"]
 
