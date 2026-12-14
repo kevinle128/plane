@@ -37,7 +37,7 @@ from plane.db.models import (
     WorkspaceExtensionStatus,
 )
 from plane.extensions import auto_state, sessions, signature
-from plane.extensions.session_payload import PayloadError, parse
+from plane.extensions.session_payload import ForeignTaskError, PayloadError, parse
 from plane.license.utils.encryption import decrypt_data
 
 logger = logging.getLogger("plane.api.agent_memory_webhook")
@@ -81,6 +81,8 @@ class AgentMemoryWebhookEndpoint(APIView):
 
         try:
             update = parse(data)
+        except ForeignTaskError:
+            return _reply(status.HTTP_200_OK, {"status": "ignored"})
         except PayloadError as error:
             logger.warning("agent-memory webhook payload refused: %s", error)
             return _reply(status.HTTP_400_BAD_REQUEST, {"error": "invalid_payload"})
