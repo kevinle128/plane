@@ -213,7 +213,7 @@ class TestGitlabCatalogRefresh:
             assert call["params"]["include_subgroups"] == "true"
             assert call["params"]["with_shared"] == "false"
             assert call["params"]["archived"] == "false"
-            assert call["params"]["per_page"] == 100
+            assert call["params"]["per_page"] == 20
 
     @pytest.mark.django_db
     def test_project_on_another_host_is_not_listed(

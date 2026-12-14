@@ -16,7 +16,9 @@ from plane.agent.git_providers.base import ProviderError, RepositoryInfo, Reposi
 logger = logging.getLogger("plane.agent.git_providers.gitlab")
 
 PROVIDER = "gitlab"
-PAGE_SIZE = 100
+# GitLab builds a group project page with include_subgroups slowly (about 7 s for 100 projects on a
+# self-hosted server), which runs past the 10 s read timeout; small pages stay well under it.
+PAGE_SIZE = 20
 _VERSION = re.compile(r"^(\d+)\.(\d+)")
 
 
