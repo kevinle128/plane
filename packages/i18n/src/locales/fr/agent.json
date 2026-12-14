@@ -114,6 +114,7 @@
       "personal_title": "Your personal GitHub account",
       "personal_hint": "Connected · used to authorize the GitHub App for this workspace",
       "empty": "No installations yet. Install the GitHub App on an account or organisation.",
+      "search_min_length": "Type at least 3 characters to search.",
       "synced": "Installations refreshed.",
       "attached_toast": "{name} is attached. Its repositories appear shortly.",
       "remove": "Remove",

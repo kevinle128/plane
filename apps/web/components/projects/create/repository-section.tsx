@@ -101,6 +101,7 @@ export const ProjectRepositorySection = observer(function ProjectRepositorySecti
     isValidating,
     nextCursor,
     loadMore,
+    tooShort,
   } = useRepositorySearch({ workspaceSlug, projectId: null, enabled: hasConnection, search });
   const groups = useMemo(() => groupRepositories(rows), [rows]);
 
@@ -196,7 +197,9 @@ export const ProjectRepositorySection = observer(function ProjectRepositorySecti
           </p>
         )}
         {!isLoadingRepositories && !error && !nextCursor && groups.length === 0 && (
-          <p className="px-3 py-2 text-caption-sm-regular text-tertiary">{t("agent_git.repository.empty")}</p>
+          <p className="px-3 py-2 text-caption-sm-regular text-tertiary">
+            {t(tooShort ? "agent_git.repository.search_min_length" : "agent_git.repository.empty")}
+          </p>
         )}
         {groups.map((group) =>
           group.accounts.map((account) => (

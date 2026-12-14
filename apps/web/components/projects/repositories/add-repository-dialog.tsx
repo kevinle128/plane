@@ -88,7 +88,7 @@ export function AddRepositoryDialog(props: Props) {
   const [addingIds, setAddingIds] = useState<ReadonlySet<string>>(() => new Set());
 
   // Own project-scoped request: it hides the repositories this project already has.
-  const { rows, error, isLoading, isValidating, isLoaded, nextCursor, excludedCount, loadMore, mutate } =
+  const { tooShort, rows, error, isLoading, isValidating, isLoaded, nextCursor, excludedCount, loadMore, mutate } =
     useRepositorySearch({ workspaceSlug, projectId, enabled: isOpen, search });
 
   const groups = useMemo(() => groupRepositories(rows), [rows]);
@@ -173,7 +173,9 @@ export function AddRepositoryDialog(props: Props) {
                   </p>
                 )}
                 {!isLoading && !error && !nextCursor && groups.length === 0 && (
-                  <p className="px-3 py-2 text-caption-sm-regular text-tertiary">{t("agent_git.repository.empty")}</p>
+                  <p className="px-3 py-2 text-caption-sm-regular text-tertiary">
+                    {t(tooShort ? "agent_git.repository.search_min_length" : "agent_git.repository.empty")}
+                  </p>
                 )}
                 {groups.map((group) =>
                   group.accounts.map((account) => (
