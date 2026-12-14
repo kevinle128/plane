@@ -18,25 +18,13 @@ status only: headers and bodies hold the admin key and the webhook secret.
 # Python imports
 import json
 import logging
-import socket
-import time
 from urllib.parse import urlsplit
 
-# Third party imports
-import requests
-import urllib3
-from django.conf import settings
-
 # Module imports
-from plane.utils.url_security import SocketDeadline, pinned_fetch
+from plane.extensions import transport
 
 logger = logging.getLogger("plane.extensions.agent_memory")
 
-CONNECT_TIMEOUT_SECONDS = 5
-READ_TIMEOUT_SECONDS = 10
-CALL_BUDGET_SECONDS = 30
-MAX_RESPONSE_BYTES = 1024 * 1024
-_CHUNK_BYTES = 64 * 1024
 TEAM_PAGE_SIZE = 100
 TEAM_MAX_PAGES = 20
 
@@ -71,29 +59,6 @@ def validate_base_url(base_url):
     return value.rstrip("/")
 
 
-def _read_capped(response, deadline):
-    """Read the body with a size cap, one socket read at a time, until the deadline."""
-    raw = response.raw
-    chunks = []
-    total = 0
-    while True:
-        remaining = deadline.remaining()
-        if remaining <= 0:
-            raise AgentMemoryError("agent_memory_timeout")
-        sock = getattr(getattr(raw, "connection", None), "sock", None)
-        if sock is not None:
-            sock.settimeout(min(READ_TIMEOUT_SECONDS, remaining))
-        chunk = raw.read1(_CHUNK_BYTES, decode_content=False)
-        if not chunk:
-            if deadline.remaining() <= 0:
-                raise AgentMemoryError("agent_memory_timeout")
-            return b"".join(chunks)
-        total += len(chunk)
-        if total > MAX_RESPONSE_BYTES:
-            raise AgentMemoryError("agent_memory_error", "response_too_large")
-        chunks.append(chunk)
-
-
 def _send(method, url, headers, body):
     """Send one request and return ``(status, headers, content)``.
 
@@ -101,51 +66,7 @@ def _send(method, url, headers, body):
     :class:`AgentMemoryError` with ``agent_memory_unreachable``,
     ``agent_memory_timeout`` or ``agent_memory_bad_url``.
     """
-    parts = urlsplit(url)
-    log_url = f"{parts.scheme}://{parts.hostname}{parts.path}"
-    started = time.monotonic()
-    with SocketDeadline(CALL_BUDGET_SECONDS) as deadline:
-        try:
-            response = pinned_fetch(
-                method,
-                url,
-                headers={**headers, "Accept-Encoding": "identity"},
-                data=body,
-                timeout=(CONNECT_TIMEOUT_SECONDS, READ_TIMEOUT_SECONDS),
-                stream=True,
-                allowed_hosts=settings.EXTENSION_ALLOWED_HOSTS,
-                allowed_ips=settings.EXTENSION_ALLOWED_IPS,
-                deadline=deadline,
-            )
-        except ValueError:
-            logger.warning("agent-memory request blocked: %s %s", method, log_url)
-            raise AgentMemoryError("agent_memory_bad_url")
-        except requests.exceptions.RequestException as error:
-            logger.warning("agent-memory request failed: %s %s", method, log_url)
-            if deadline.expired or isinstance(error, requests.exceptions.Timeout):
-                raise AgentMemoryError("agent_memory_timeout")
-            raise AgentMemoryError("agent_memory_unreachable")
-        try:
-            if 300 <= response.status_code < 400:
-                logger.warning("agent-memory redirect refused: %s %s", method, log_url)
-                raise AgentMemoryError("agent_memory_error", "redirect")
-            if (response.headers.get("Content-Encoding") or "identity").strip().lower() != "identity":
-                raise AgentMemoryError("agent_memory_error", "content_encoding")
-            content = _read_capped(response, deadline)
-            if deadline.expired:
-                raise AgentMemoryError("agent_memory_timeout")
-        except (requests.exceptions.Timeout, urllib3.exceptions.TimeoutError, socket.timeout):
-            raise AgentMemoryError("agent_memory_timeout")
-        except (requests.exceptions.RequestException, urllib3.exceptions.HTTPError, OSError):
-            if deadline.expired:
-                raise AgentMemoryError("agent_memory_timeout")
-            raise AgentMemoryError("agent_memory_unreachable")
-        finally:
-            response.close()
-    logger.info(
-        "agent-memory request: %s %s -> %s in %.2fs", method, log_url, response.status_code, time.monotonic() - started
-    )
-    return response.status_code, dict(response.headers), content
+    return transport.send(method, url, headers, body, prefix="agent_memory", error=AgentMemoryError)
 
 
 def _json_object(content):

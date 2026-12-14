@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
-"""Per-workspace extensions (Agent-Memory first) and their webhook bookkeeping.
+"""Per-workspace extensions (Agent-Memory and Git Event Hub) and their webhook bookkeeping.
 
 ``admin_key`` and ``webhook_secret`` hold Fernet ciphertext from ``encrypt_data``.
 They are never serialized; see ``plane/app/serializers/extension.py``.
@@ -19,6 +19,7 @@ from .base import BaseModel
 
 class WorkspaceExtensionKind(models.TextChoices):
     AGENT_MEMORY = "agent_memory", "Agent-Memory"
+    GIT_EVENT_HUB = "git_event_hub", "Git Event Hub"
 
 
 class WorkspaceExtensionStatus(models.TextChoices):

@@ -6,10 +6,13 @@
 
 import { observer } from "mobx-react";
 import useSWR from "swr";
+import type { SWRConfiguration } from "swr";
 import { buildTimelineItems } from "@plane/blocks/agent-session";
 import { E_SORT_ORDER } from "@plane/constants";
+import type { TExtensionError, TWorkItemTimeline } from "@plane/types";
 import { extensionService } from "@/services/extension.service";
 import { AutoStateRow } from "./auto-state-row";
+import { MergeRequestEventRow } from "./merge-request-row";
 import { SessionCard } from "./session-card";
 
 type Props = {
@@ -26,17 +29,32 @@ export const workItemTimelineKey = (workspaceSlug: string, projectId: string, is
   ["work-item-timeline", workspaceSlug, projectId, issueId] as const;
 
 /**
- * Read-only Timeline of a work item: agent session cards and automatic state changes, ordered by time.
- * It mounts only while the Timeline tab is active, so the polling stops when the tab closes. A request
- * that fails keeps the items already shown; the next interval tries again.
+ * The Timeline data of one work item. Every reader uses the same SWR key, so the Timeline tab and the
+ * Implementation card show the same data and share one request.
+ */
+export const useWorkItemTimeline = (
+  workspaceSlug: string,
+  projectId: string,
+  issueId: string,
+  config?: SWRConfiguration<TWorkItemTimeline, TExtensionError>
+) =>
+  useSWR<TWorkItemTimeline, TExtensionError>(
+    workItemTimelineKey(workspaceSlug, projectId, issueId),
+    () => extensionService.getWorkItemTimeline(workspaceSlug, projectId, issueId),
+    config
+  );
+
+/**
+ * Read-only Timeline of a work item: agent session cards, merge request events and automatic state changes,
+ * ordered by time. It mounts only while the Timeline tab is active, so the polling stops when the tab closes.
+ * A request that fails keeps the items already shown; the next interval tries again.
  */
 export const WorkItemTimelineRoot = observer(function WorkItemTimelineRoot(props: Props) {
   const { workspaceSlug, projectId, issueId, sortOrder } = props;
-  const { data } = useSWR(
-    workItemTimelineKey(workspaceSlug, projectId, issueId),
-    () => extensionService.getWorkItemTimeline(workspaceSlug, projectId, issueId),
-    { refreshInterval: WORK_ITEM_TIMELINE_POLL_MS, revalidateOnFocus: true }
-  );
+  const { data } = useWorkItemTimeline(workspaceSlug, projectId, issueId, {
+    refreshInterval: WORK_ITEM_TIMELINE_POLL_MS,
+    revalidateOnFocus: true,
+  });
 
   if (!data) return null;
   const items = buildTimelineItems(data, sortOrder === E_SORT_ORDER.DESC ? "desc" : "asc");
@@ -45,11 +63,21 @@ export const WorkItemTimelineRoot = observer(function WorkItemTimelineRoot(props
     <div>
       {items.map((item, index) => {
         const showConnector = index < items.length - 1;
-        return item.kind === "session" ? (
-          <SessionCard key={item.key} session={item.session} showConnector={showConnector} />
-        ) : (
-          <AutoStateRow key={item.key} change={item.change} showConnector={showConnector} />
-        );
+        switch (item.kind) {
+          case "session":
+            return <SessionCard key={item.key} session={item.session} showConnector={showConnector} />;
+          case "merge_request":
+            return (
+              <MergeRequestEventRow
+                key={item.key}
+                mergeRequest={item.mergeRequest}
+                event={item.event}
+                showConnector={showConnector}
+              />
+            );
+          default:
+            return <AutoStateRow key={item.key} change={item.change} showConnector={showConnector} />;
+        }
       })}
     </div>
   );

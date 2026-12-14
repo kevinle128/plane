@@ -8,3 +8,5 @@ export * from "./status-meta";
 export * from "./session-status-label";
 export * from "./session-time";
 export * from "./timeline-items";
+export * from "./merge-request";
+export * from "./implementation-summary";

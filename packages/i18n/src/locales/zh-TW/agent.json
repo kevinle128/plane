@@ -432,6 +432,41 @@
       "automation_note": "is one workspace switch on the Integrations page, because it uses both Agent-Memory and Git Event Hub.",
       "open_integrations": "Open Integrations"
     },
+    "git_event_hub": {
+      "name": "Git Event Hub",
+      "blurb": "Receive merge request, pipeline and review events from GitLab and GitHub.",
+      "description": "Receive merge request, pipeline and review events and link them to work items by the task key in the branch name.",
+      "meta": {
+        "enabled_by": "Enabled by",
+        "webhook": "Webhook",
+        "last_delivery": "Last delivery"
+      },
+      "never": "Never",
+      "disable": "Disable",
+      "connection": "Connection",
+      "url_label": "Hub URL",
+      "key_label": "Admin key",
+      "key_hint": "Stored encrypted. Plane never shows it again.",
+      "kinds_label": "Event kinds",
+      "providers_label": "Providers",
+      "providers": {
+        "gitlab": "GitLab",
+        "github": "GitHub"
+      },
+      "save": "Save",
+      "saved": "Git Event Hub settings saved.",
+      "disabled": "Git Event Hub disabled.",
+      "disabled_remote_error": "Git Event Hub is disabled in Plane, but the hub could not delete the subscription.",
+      "deliveries": {
+        "title": "Recent deliveries",
+        "linked": "Linked {key}",
+        "unlinked": "Unlinked",
+        "caption": "Unlinked means no task key was found in the branch name. Unlinked events are listed here only, never on a work item."
+      },
+      "errors": {
+        "admin_key_required": "Enter the admin key of Git Event Hub."
+      }
+    },
     "automation": {
       "title": "Task automation",
       "description": "One switch for the whole workspace. Each rule needs its extension to be enabled.",
@@ -449,6 +484,15 @@
       "agent_memory_instance_ambiguous": "This Agent-Memory has more than one instance.",
       "agent_memory_save_failed": "Plane could not save the connection. Try again.",
       "agent_memory_error": "Agent-Memory returned an error.",
+      "git_event_hub_bad_url": "This URL is not valid or is not allowed.",
+      "git_event_hub_key_invalid": "Git Event Hub does not accept this admin key.",
+      "git_event_hub_unreachable": "Plane cannot reach Git Event Hub at this URL.",
+      "git_event_hub_timeout": "Git Event Hub did not answer in time.",
+      "git_event_hub_error": "Git Event Hub returned an error.",
+      "git_event_hub_kinds_invalid": "Select at least one event kind.",
+      "git_event_hub_providers_invalid": "Select at least one provider.",
+      "git_event_hub_consumer_invalid": "Git Event Hub does not accept the consumer name of this workspace.",
+      "git_event_hub_save_failed": "Plane could not save the connection. Try again.",
       "admin_key_required": "Enter the System Admin API key.",
       "invalid_request": "The request is not valid.",
       "generic": "Something went wrong. Try again."
@@ -481,7 +525,43 @@
       "moved_before": "moved the state to",
       "moved_after": "because a Paseo session started on this work item",
       "automatic": "Automatic",
-      "paseo_pane": "Paseo pane"
+      "paseo_pane": "Paseo pane",
+      "done_reason": ": all merge requests are merged"
+    },
+    "merge_request": {
+      "ref": "MR {ref}",
+      "in": "in",
+      "opened": "opened",
+      "pushed_commit": "pushed commit",
+      "merged": "merged",
+      "closed": "closed",
+      "without_merging": "without merging",
+      "pipeline": "Pipeline",
+      "pipeline_passed": "passed on",
+      "pipeline_failed": "failed on",
+      "draft": "Draft",
+      "closed_badge": "Closed",
+      "open_pipeline": "Open pipeline"
+    },
+    "implementation": {
+      "title": "Implementation",
+      "merge_requests": "Merge requests",
+      "state_count": {
+        "open": "{count} open",
+        "merged": "{count} merged",
+        "closed": "{count} closed"
+      },
+      "sessions": "Sessions",
+      "people": "({count, plural, one {# person} other {# people}})",
+      "last_activity": "Last activity",
+      "activity": {
+        "session": "session",
+        "opened": "open",
+        "pushed": "push",
+        "pipeline": "pipeline",
+        "merged": "merge",
+        "closed": "close"
+      }
     }
   }
 }

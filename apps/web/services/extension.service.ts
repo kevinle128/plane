@@ -12,6 +12,10 @@ import type {
   TAgentMemoryTeamsInput,
   TExtensionError,
   TExtensionList,
+  TGitEventHubDelivery,
+  TGitEventHubDisableResult,
+  TGitEventHubExtension,
+  TGitEventHubSaveInput,
   TWorkItemTimeline,
   TWorkspaceExtension,
 } from "@plane/types";
@@ -89,7 +93,43 @@ export class ExtensionService extends APIService {
       });
   }
 
-  /** Agent sessions and automatic state changes of one work item. */
+  /** The Git Event Hub extension, or `null` when it was never saved. */
+  async getGitEventHub(workspaceSlug: string): Promise<TGitEventHubExtension | null> {
+    return this.get(`${this.base(workspaceSlug)}/git-event-hub/`)
+      .then((response) => response?.data as TGitEventHubExtension)
+      .catch((error) => {
+        const failure = toExtensionError(error);
+        if (failure.status === 404) return null;
+        throw failure;
+      });
+  }
+
+  async saveGitEventHub(workspaceSlug: string, data: TGitEventHubSaveInput): Promise<TGitEventHubExtension> {
+    return this.put(`${this.base(workspaceSlug)}/git-event-hub/`, data)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw toExtensionError(error);
+      });
+  }
+
+  async disableGitEventHub(workspaceSlug: string): Promise<TGitEventHubDisableResult> {
+    return this.delete(`${this.base(workspaceSlug)}/git-event-hub/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw toExtensionError(error);
+      });
+  }
+
+  /** The last events Plane received from the hub, newest first. */
+  async listGitEventHubDeliveries(workspaceSlug: string): Promise<TGitEventHubDelivery[]> {
+    return this.get(`${this.base(workspaceSlug)}/git-event-hub/deliveries/`)
+      .then((response) => response?.data?.deliveries ?? [])
+      .catch((error) => {
+        throw toExtensionError(error);
+      });
+  }
+
+  /** Agent sessions, merge requests and automatic state changes of one work item. */
   async getWorkItemTimeline(workspaceSlug: string, projectId: string, issueId: string): Promise<TWorkItemTimeline> {
     return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/issues/${issueId}/timeline/`)
       .then((response) => response?.data)

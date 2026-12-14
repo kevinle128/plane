@@ -29,6 +29,7 @@ export const IssueDetailsSidebar = observer(function IssueDetailsSidebar(props: 
         issueOperations={issueOperations}
         disabled={!isEditable}
         showUpdatedMeta
+        showImplementation
       />
     </div>
   );

@@ -4,13 +4,18 @@
 
 from django.urls import path
 
-from plane.api.views import AgentMemoryWebhookEndpoint, AgentSessionRecapEndpoint
+from plane.api.views import AgentMemoryWebhookEndpoint, AgentSessionRecapEndpoint, GitEventHubWebhookEndpoint
 
 urlpatterns = [
     path(
         "integrations/agent-memory/webhook/",
         AgentMemoryWebhookEndpoint.as_view(),
         name="agent-memory-webhook",
+    ),
+    path(
+        "integrations/git-event-hub/webhook/<str:slug>/",
+        GitEventHubWebhookEndpoint.as_view(),
+        name="git-event-hub-webhook",
     ),
     path(
         "workspaces/<str:slug>/agent-sessions/<str:session_id>/recap/",

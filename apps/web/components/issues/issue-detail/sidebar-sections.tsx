@@ -32,6 +32,7 @@ import { useMember } from "@/hooks/store/use-member";
 import { useProject } from "@/hooks/store/use-project";
 // local imports
 import { IssueCycleSelect } from "./cycle-select";
+import { IssueImplementationSummary } from "./implementation-summary";
 import { IssueLabel } from "./label";
 import { IssueModuleSelect } from "./module-select";
 import type { TIssueOperations } from "./root";
@@ -45,6 +46,8 @@ type Props = {
   disabled: boolean;
   /** Show "Updated <time ago>" beside the Properties title (detail page). */
   showUpdatedMeta?: boolean;
+  /** Show the Implementation card: merge requests, sessions and last activity (detail page). */
+  showImplementation?: boolean;
 };
 
 const AUDIT_DATE_FORMAT = "MMM d, yyyy h:mma";
@@ -57,7 +60,15 @@ const formatAuditDate = (date: string | null | undefined) =>
  * collapsible "Details" and "Project structure" sections, followed by created/updated metadata.
  */
 export const IssueDetailSidebarSections = observer(function IssueDetailSidebarSections(props: Props) {
-  const { workspaceSlug, projectId, issueId, issueOperations, disabled, showUpdatedMeta = false } = props;
+  const {
+    workspaceSlug,
+    projectId,
+    issueId,
+    issueOperations,
+    disabled,
+    showUpdatedMeta = false,
+    showImplementation = false,
+  } = props;
   // hooks
   const { t } = useTranslation();
   const { getProjectById } = useProject();
@@ -195,6 +206,11 @@ export const IssueDetailSidebarSections = observer(function IssueDetailSidebarSe
           </>
         )}
       </div>
+
+      {/* Read-only facts from the Timeline, so they are not dimmed with the editable properties above. */}
+      {showImplementation && (
+        <IssueImplementationSummary workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} />
+      )}
 
       {auditRows.length > 0 && (
         <div className={cn("flex flex-col gap-1 py-6", { "opacity-60": disabled })}>

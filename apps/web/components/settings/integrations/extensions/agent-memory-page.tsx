@@ -19,20 +19,16 @@ import type { TAgentMemoryTeam, TWorkspaceExtension } from "@plane/types";
 import { getFileURL, renderFormattedDate } from "@plane/utils";
 import { SettingsHeading } from "@/components/settings/heading";
 import { extensionService } from "@/services/extension.service";
-import { agentMemoryKey, extensionErrorMessage, extensionsKey, ExtensionsLoadError } from "./extension-meta";
+import {
+  agentMemoryKey,
+  extensionErrorMessage,
+  extensionsKey,
+  ExtensionsLoadError,
+  MASKED_KEY,
+  MetaItem,
+} from "./extension-meta";
 
 type Props = { workspaceSlug: string; canEdit: boolean };
-
-function MetaItem({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <span className="tracking-wider text-11 font-semibold text-tertiary uppercase">{label}</span>
-      <span className="flex min-w-0 items-center gap-2 text-body-sm-regular text-primary">{children}</span>
-    </div>
-  );
-}
-
-const MASKED_KEY = "••••••••••••••••";
 
 /** Settings page of the Agent-Memory extension: connection form, Save and Disable. Members see it read-only. */
 export const AgentMemoryPage = observer(function AgentMemoryPage({ workspaceSlug, canEdit }: Props) {

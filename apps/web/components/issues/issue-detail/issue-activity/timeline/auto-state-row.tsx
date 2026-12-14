@@ -18,10 +18,14 @@ type Props = {
   showConnector: boolean;
 };
 
-/** A state change made by Plane because an agent session started. "Paseo pane" scrolls to that session card. */
+/**
+ * A state change made by Plane: In Progress because an agent session started ("Paseo pane" scrolls to that
+ * session card), or Done because every merge request of the work item is merged or closed.
+ */
 export function AutoStateRow({ change, showConnector }: Props) {
   const { t } = useTranslation();
-  const sessionCardId = change.session_id ? getSessionCardId(change.session_id) : null;
+  const isMergeRequestsDone = change.reason === "merge_requests_done";
+  const sessionCardId = !isMergeRequestsDone && change.session_id ? getSessionCardId(change.session_id) : null;
 
   const scrollToSession = (event: React.MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();
@@ -58,8 +62,12 @@ export function AutoStateRow({ change, showConnector }: Props) {
       }
     >
       {t("work_item_timeline.auto_state.moved_before")}{" "}
-      <span className="font-medium text-primary">{change.to_state_name}</span>{" "}
-      {t("work_item_timeline.auto_state.moved_after")}
+      <span className="font-medium text-primary">{change.to_state_name}</span>
+      {isMergeRequestsDone ? (
+        t("work_item_timeline.auto_state.done_reason")
+      ) : (
+        <> {t("work_item_timeline.auto_state.moved_after")}</>
+      )}
     </ActivityTimelineItem>
   );
 }
