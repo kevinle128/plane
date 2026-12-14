@@ -17,6 +17,11 @@ Tools (Plane MCP): `search_plane_tasks`, `list_plane_modules`, `create_plane_tas
    - No project: stop. Tell the user: "Ask a Plane admin to add this repository to a project."
    - The tool asks the user to sign in to Plane: stop, and show that text to the user.
    - One project: use it. More than one: ask in step 3.
+   **Master repository.** If the repository has a `.gitmodules` file, it is a master repository: plans are made
+   here and each task belongs to one submodule. Run `git config -f .gitmodules --get-regexp '^submodule\..*\.(path|url)$'`
+   to list each submodule's path and remote. If a submodule's project lookup (`search_plane_tasks` with its
+   `remote`) does not return the chosen project, name those submodules to the user: "Ask a Plane admin to add
+   these repositories to the project." The master repository's project must have every submodule.
    Then call `list_plane_modules` for the chosen project (when there is more than one project, after the user
    picks one in step 3). If `modules_enabled` is false or `modules` is empty, the task gets no module: skip
    every module rule below. Otherwise find the module in step 3.
@@ -33,14 +38,19 @@ Tools (Plane MCP): `search_plane_tasks`, `list_plane_modules`, `create_plane_tas
 4. **Readiness check.** Change the draft until all of these are true:
    - A new agent needs nothing from this chat to do the task.
    - The task has one outcome.
-   - It fits one MR per repository. If it does not, propose a split into separate tasks and ask.
+   - It fits one MR per repository. If it does not, propose a split into separate tasks and ask. In a master
+     repository, propose one task per submodule the plan changes.
+   - Each task has its repository: the current repository, or in a master repository the submodule whose files
+     the task changes (by path). If that is unclear, ask the user to pick a submodule, or no repository.
    - Every "Done means" item can be tested.
    - No vague words ("improve", "handle properly") unless the text says what they mean.
 5. **Duplicate check.** Call `search_plane_tasks` with the chosen `workspace_slug` and `project_id` and a few
    words of the title. If an open task looks the same, show its key and title and ask whether to continue.
 6. **Preview.** Show the project, repository (remove any credentials from the displayed remote), module (or "no module"), title, type, priority, and description.
    Wait for "yes".
-7. **Create.** Call `create_plane_task` with `repository` set to the output of `git remote get-url origin` from step 1.
+7. **Create.** Call `create_plane_task` with `repository` set to the task's repository: the output of
+   `git remote get-url origin` from step 1, or in a master repository the chosen submodule's remote URL.
+   Create the tasks one by one after the user confirms all of them.
    Set `module_id` to the chosen module if there is one.
    Tell the user the key, the link, and any warnings.
 
