@@ -93,7 +93,8 @@ export function AddRepositoryDialog(props: Props) {
   const { isOpen, onClose, workspaceSlug, projectId, projectName, onChanged } = props;
   const { t } = useTranslation();
   const [search, setSearch] = useState("");
-  const [addingId, setAddingId] = useState<string | null>(null);
+  // Each pending add is tracked on its own, so one finishing does not re-enable another row.
+  const [addingIds, setAddingIds] = useState<ReadonlySet<string>>(() => new Set());
 
   // Own project-scoped request: the shared workspace catalog cache still lists repositories the project has.
   const { data, error, isLoading } = useSWR(
@@ -113,14 +114,19 @@ export function AddRepositoryDialog(props: Props) {
   };
 
   const handleAdd = async (row: TAgentGitRepository) => {
-    setAddingId(row.id);
+    if (addingIds.has(row.id)) return;
+    setAddingIds((current) => new Set(current).add(row.id));
     try {
       await agentGitService.addProjectRepository(workspaceSlug, projectId, row.id);
       await onChanged();
     } catch (addError) {
       setToast({ type: "error", title: agentGitErrorMessage(t, addError) });
     } finally {
-      setAddingId(null);
+      setAddingIds((current) => {
+        const next = new Set(current);
+        next.delete(row.id);
+        return next;
+      });
     }
   };
 
@@ -190,7 +196,7 @@ export function AddRepositoryDialog(props: Props) {
                       </div>
                       <ul>
                         {account.rows.map((row) => (
-                          <CandidateRow key={row.id} row={row} isAdding={addingId === row.id} onAdd={handleAdd} />
+                          <CandidateRow key={row.id} row={row} isAdding={addingIds.has(row.id)} onAdd={handleAdd} />
                         ))}
                       </ul>
                     </div>

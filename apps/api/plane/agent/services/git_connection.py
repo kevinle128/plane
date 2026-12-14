@@ -189,18 +189,24 @@ def primary_binding(project_id):
     )
 
 
-def visible_projects_by_repository(user, workspace, exclude_project_id=None):
+def visible_projects_by_repository(user, workspace, external_repository_ids, exclude_project_id=None):
     """Map ``(provider, host, external_repository_id)`` to the projects that hold the repository.
 
-    Only projects where ``user`` is an active member are listed, so a binding
-    never reveals a project the caller cannot see. Each project is a dict
-    ``{id, name, identifier}``, ordered by name.
+    Only bindings of ``external_repository_ids`` are read, so a caller pays for
+    the rows it shows. Only projects where ``user`` is an active member are
+    listed, so a binding never reveals a project the caller cannot see. Each
+    project is a dict ``{id, name, identifier}``, ordered by name.
     """
+    if not external_repository_ids:
+        return {}
     member_projects = ProjectMember.objects.filter(
         member=user, workspace=workspace, is_active=True, project__deleted_at__isnull=True
     ).values("project_id")
     bindings = ProjectRepositoryBinding.objects.filter(
-        workspace=workspace, deleted_at__isnull=True, project_id__in=member_projects
+        workspace=workspace,
+        deleted_at__isnull=True,
+        project_id__in=member_projects,
+        external_repository_id__in=external_repository_ids,
     )
     if exclude_project_id is not None:
         bindings = bindings.exclude(project_id=exclude_project_id)

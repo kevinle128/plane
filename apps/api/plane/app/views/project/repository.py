@@ -54,7 +54,12 @@ def _catalog_privacy(workspace, bindings):
 
 
 def _binding_items(user, workspace, project_id, bindings):
-    also_in = git_connection.visible_projects_by_repository(user, workspace, exclude_project_id=project_id)
+    also_in = git_connection.visible_projects_by_repository(
+        user,
+        workspace,
+        exclude_project_id=project_id,
+        external_repository_ids={binding.external_repository_id for binding in bindings},
+    )
     privacy = _catalog_privacy(workspace, bindings)
     items = []
     for binding in bindings:
@@ -78,7 +83,10 @@ def _binding_items(user, workspace, project_id, bindings):
 
 def _project_bindings(slug, project_id):
     return (
-        ProjectRepositoryBinding.objects.filter(workspace__slug=slug, project_id=project_id, deleted_at__isnull=True)
+        # A soft-deleted project keeps its bindings until the async cleanup runs; hide them at once.
+        ProjectRepositoryBinding.objects.filter(
+            workspace__slug=slug, project_id=project_id, deleted_at__isnull=True, project__deleted_at__isnull=True
+        )
         .select_related("account", "account__connection")
         .order_by("created_at", "id")
     )

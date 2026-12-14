@@ -314,7 +314,9 @@ class AgentGitRepositoriesEndpoint(BaseAPIView):
         next_cursor = str(offset + REPOSITORY_PAGE_SIZE) if len(rows) > REPOSITORY_PAGE_SIZE else None
         rows = rows[:REPOSITORY_PAGE_SIZE]
         results = AgentGitRepositorySerializer(rows, many=True).data
-        projects_by_repository = git_connection.visible_projects_by_repository(request.user, workspace)
+        projects_by_repository = git_connection.visible_projects_by_repository(
+            request.user, workspace, external_repository_ids={row.external_id for row in rows}
+        )
         for row, item in zip(rows, results):
             key = (row.provider, row.account.connection.host, row.external_id)
             item["bound_projects"] = projects_by_repository.get(key, [])

@@ -10,10 +10,12 @@ from django.db import connection as db_connection
 from django.utils import timezone
 from rest_framework import status
 
+from plane.agent.services import git_connection
 from plane.agent.services.git_connection import primary_binding
 from plane.db.models import (
     AgentGitRepository,
     AgentRun,
+    Project,
     ProjectMember,
     ProjectRepositoryBinding,
     Workspace,
@@ -140,6 +142,21 @@ class TestListRepositories:
 
         assert response.data == []
 
+    @pytest.mark.django_db
+    def test_soft_deleted_project_hides_bindings_before_cleanup(
+        self, session_client, workspace, project, repos, mock_celery
+    ):
+        created = add(session_client, workspace, project, repos[0])
+        # Only the project row is marked deleted; memberships and bindings wait for the async cleanup.
+        Project.all_objects.filter(pk=project.pk).update(deleted_at=timezone.now())
+
+        listed = session_client.get(project_url(workspace, project))
+        removed = session_client.delete(project_url(workspace, project, created.data["id"]))
+
+        assert listed.data == []
+        assert removed.status_code == status.HTTP_404_NOT_FOUND
+        assert ProjectRepositoryBinding.objects.filter(pk=created.data["id"], deleted_at__isnull=True).exists()
+
 
 @pytest.mark.contract
 class TestAddRepository:
@@ -197,18 +214,28 @@ class TestAddRepository:
 
     @pytest.mark.django_db(transaction=True)
     def test_concurrent_adds_of_one_repository_give_one_201_and_one_409(
-        self, workspace, create_user, repos, mock_celery
+        self, workspace, create_user, repos, mock_celery, monkeypatch
     ):
         project = make_project(workspace, create_user, identifier="RAC")
-        barrier = threading.Barrier(2)
+        # Both requests pass the duplicate pre-check before either inserts, so the
+        # loser can only get its 409 from the database constraint handler.
+        after_precheck = threading.Barrier(2)
+        real_resolve = git_connection.resolve_binding_request
+
+        def resolve_then_wait(*args, **kwargs):
+            fields = real_resolve(*args, **kwargs)
+            after_precheck.wait(timeout=30)
+            return fields
+
+        monkeypatch.setattr(git_connection, "resolve_binding_request", resolve_then_wait)
         results = []
         errors = []
 
         def run():
             try:
                 client = client_for_user(create_user)
-                barrier.wait(timeout=30)
-                results.append(add(client, workspace, project, repos[0]).status_code)
+                response = add(client, workspace, project, repos[0])
+                results.append((response.status_code, response.data))
             except Exception as exc:  # surfaced through the errors list
                 errors.append(exc)
             finally:
@@ -222,7 +249,9 @@ class TestAddRepository:
             assert not thread.is_alive()
 
         assert not errors, errors
-        assert sorted(results) == [201, 409]
+        assert sorted(code for code, _ in results) == [201, 409]
+        conflict = next(data for code, data in results if code == 409)
+        assert conflict == {"error": "repository_already_in_project", "provider": "github"}
         assert ProjectRepositoryBinding.objects.filter(project=project).count() == 1
 
     @pytest.mark.django_db

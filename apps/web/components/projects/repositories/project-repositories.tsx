@@ -64,6 +64,12 @@ function RepositoryRow(props: {
             </span>
           )}
         </span>
+        {!row.availability.available && (
+          // New agent runs fail on an unusable repository, so say why instead of listing it as healthy.
+          <span role="status" className="text-caption-sm-medium text-danger-primary">
+            {agentGitErrorMessage(t, { error: row.availability.reason })}
+          </span>
+        )}
       </span>
       {canManage && (
         <Button
