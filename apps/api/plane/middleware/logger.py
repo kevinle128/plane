@@ -17,11 +17,14 @@ from rest_framework.request import Request
 
 # Module imports
 from plane.utils.ip_address import get_client_ip
+from plane.utils.log_redaction import redact_path, redact_query_string
 from plane.utils.exception_logger import log_exception
 from plane.utils.logging import loggable_path
 from plane.bgtasks.logger_task import process_logs
 
 api_logger = logging.getLogger("plane.api.request")
+
+DEVICE_AUTH_PATH_PREFIX = "/auth/device/"
 
 
 class RequestLoggerMiddleware:
@@ -60,9 +63,16 @@ class RequestLoggerMiddleware:
 
         user_agent = request.META.get("HTTP_USER_AGENT", "")
 
+        # Device sign-in URLs carry the user code in the query string; VTC ticket URLs carry the ticket.
+        logged_path = (
+            request.path
+            if request.path.startswith(DEVICE_AUTH_PATH_PREFIX)
+            else redact_path(loggable_path(request.path, request.get_full_path()))
+        )
+
         # Log the request information
         api_logger.info(
-            f"{request.method} {loggable_path(request.path, request.get_full_path())} {response.status_code}",
+            f"{request.method} {logged_path} {response.status_code}",
             extra={
                 "path": request.path,
                 "method": request.method,
@@ -136,6 +146,10 @@ class APITokenLogMiddleware:
         if not api_key:
             return
 
+        # Device sign-in bodies and responses hold device codes and API tokens.
+        if request.path.startswith(DEVICE_AUTH_PATH_PREFIX):
+            return
+
         try:
             log_data = {
                 # Tokenize the (high-entropy) API key into a stable, non-reversible
@@ -147,7 +161,7 @@ class APITokenLogMiddleware:
                 ).hexdigest(),
                 "path": request.path,
                 "method": request.method,
-                "query_params": request.META.get("QUERY_STRING", ""),
+                "query_params": redact_query_string(request.META.get("QUERY_STRING", "")),
                 "headers": self._redacted_headers(request),
                 "body": self._safe_decode_body(request_body) if request_body else None,
                 "response_body": self._safe_decode_body(response.content) if response.content else None,

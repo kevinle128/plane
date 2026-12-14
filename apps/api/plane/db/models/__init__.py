@@ -88,6 +88,8 @@ from .label import Label
 
 from .device import Device, DeviceSession
 
+from .device_authorization import DeviceAuthorization, DeviceAuthorizationStatus
+
 from .sticky import Sticky
 
 from .description import Description, DescriptionVersion

@@ -69,6 +69,8 @@ from .asset import UserAssetEndpoint, UserServerAssetEndpoint, GenericAssetEndpo
 
 from .user import UserEndpoint
 
+from .repository_lookup import UserRepositoryProjectsEndpoint, UserWorkspacesEndpoint
+
 from .invite import WorkspaceInvitationsViewset
 
 from .sticky import StickyViewSet

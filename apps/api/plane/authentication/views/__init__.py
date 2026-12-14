@@ -16,6 +16,14 @@ from .app.magic import MagicGenerateEndpoint, MagicSignInEndpoint, MagicSignUpEn
 
 from .app.signout import SignOutAuthEndpoint
 
+from .device import (
+    DeviceConfirmEndpoint,
+    DeviceRevokeEndpoint,
+    DeviceStartEndpoint,
+    DeviceTokenEndpoint,
+    DeviceVerificationEndpoint,
+)
+
 
 from .space.email import SignInAuthSpaceEndpoint, SignUpAuthSpaceEndpoint
 

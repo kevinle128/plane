@@ -98,6 +98,10 @@ app.conf.beat_schedule = {
         "task": "plane.bgtasks.exporter_expired_task.delete_old_s3_link",
         "schedule": crontab(hour=3, minute=45),  # UTC 03:45
     },
+    "check-every-day-to-delete-expired-device-authorizations": {
+        "task": "plane.bgtasks.cleanup_task.delete_expired_device_authorizations",
+        "schedule": crontab(hour=4, minute=0),  # UTC 04:00
+    },
 }
 
 

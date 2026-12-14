@@ -42,6 +42,10 @@ class APIKeyAuthentication(authentication.BaseAuthentication):
         api_token.save(update_fields=["last_used"])
         return (api_token.user, api_token.token)
 
+    def authenticate_header(self, request):
+        # Makes DRF answer 401 (not 403) for a missing, invalid or revoked key.
+        return 'Api-Key realm="%s"' % self.www_authenticate_realm
+
     def authenticate(self, request):
         token = self.get_api_token(request=request)
         if not token:

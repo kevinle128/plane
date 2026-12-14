@@ -4,12 +4,22 @@
 
 from django.urls import path
 
-from plane.api.views import UserEndpoint
+from plane.api.views import UserEndpoint, UserRepositoryProjectsEndpoint, UserWorkspacesEndpoint
 
 urlpatterns = [
     path(
         "users/me/",
         UserEndpoint.as_view(http_method_names=["get"]),
         name="users",
+    ),
+    path(
+        "users/me/repository-projects/",
+        UserRepositoryProjectsEndpoint.as_view(http_method_names=["get"]),
+        name="user-repository-projects",
+    ),
+    path(
+        "users/me/workspaces/",
+        UserWorkspacesEndpoint.as_view(http_method_names=["get"]),
+        name="user-workspaces",
     ),
 ]

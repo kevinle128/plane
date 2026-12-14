@@ -34,7 +34,7 @@ dependencies = [
     # user management
     "django-crum==0.7.9",
     # web server
-    "uvicorn==0.29.0",
+    "uvicorn==0.31.1",
     # sockets
     "channels==4.3.2",
     # ai
@@ -81,6 +81,10 @@ dependencies = [
     "nh3==0.2.18",
     # markdown to html (agent answers in comments)
     "mistune==3.4.0",
+    # MCP server (plane_mcp) for the Paseo plugin
+    "mcp==2.3.0",
+    # skill front matter in plane_mcp (also a transitive dependency)
+    "pyyaml==6.0.3",
 ]
 
 [dependency-groups]
