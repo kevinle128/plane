@@ -34,8 +34,10 @@ from rest_framework.permissions import SAFE_METHODS
 from rest_framework.response import Response
 
 # drf-spectacular imports
+from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
     extend_schema,
+    OpenApiParameter,
     OpenApiResponse,
     OpenApiExample,
     OpenApiRequest,
@@ -78,6 +80,7 @@ from plane.db.models import (
     Project,
     ProjectMember,
     CycleIssue,
+    StateGroup,
     Workspace,
     WorkspaceMember,
 )
@@ -328,6 +331,51 @@ class WorkspaceIssueAPIEndpoint(BaseAPIView):
             )
 
 
+# Largest value of the integer sequence_id column.
+MAX_SEQUENCE_ID = 2**31 - 1
+MAX_SEQUENCE_ID_DIGITS = len(str(MAX_SEQUENCE_ID))
+
+# Triage items are intake items: the work item list never returns them, so triage is not a filter value.
+WORK_ITEM_STATE_GROUPS = frozenset(group.value for group in StateGroup if group != StateGroup.TRIAGE)
+
+STATE_GROUP_FILTER_PARAMETER = OpenApiParameter(
+    name="state_group",
+    type=OpenApiTypes.STR,
+    location=OpenApiParameter.QUERY,
+    required=False,
+    description=(
+        "Comma-separated state groups to keep: backlog, unstarted, started, completed, cancelled. "
+        "Any other value returns 400."
+    ),
+    examples=[
+        OpenApiExample(
+            name="Open work items",
+            value="backlog,unstarted,started",
+            description="Work items that are not completed or cancelled",
+        )
+    ],
+)
+
+TEXT_SEARCH_FILTER_PARAMETER = OpenApiParameter(
+    name="search",
+    type=OpenApiTypes.STR,
+    location=OpenApiParameter.QUERY,
+    required=False,
+    description="Keep work items whose name contains the text, or whose sequence number is a number in the text.",
+)
+
+DEFAULT_ASSIGNEE_PARAMETER = OpenApiParameter(
+    name="default_assignee",
+    type=OpenApiTypes.BOOL,
+    location=OpenApiParameter.QUERY,
+    required=False,
+    description=(
+        "Set to false to create the work item without the project's default assignee "
+        "when the request names no assignee."
+    ),
+)
+
+
 class IssueListCreateAPIEndpoint(BaseAPIView):
     """
     This viewset provides `list` and `create` on issue level
@@ -370,6 +418,8 @@ class IssueListCreateAPIEndpoint(BaseAPIView):
             ORDER_BY_PARAMETER,
             FIELDS_PARAMETER,
             EXPAND_PARAMETER,
+            STATE_GROUP_FILTER_PARAMETER,
+            TEXT_SEARCH_FILTER_PARAMETER,
         ],
         responses={
             200: create_paginated_response(
@@ -467,6 +517,25 @@ class IssueListCreateAPIEndpoint(BaseAPIView):
             issue_queryset = issue_queryset.filter(created_by=request.user)
             total_issue_queryset = total_issue_queryset.filter(created_by=request.user)
 
+        state_group_param = request.GET.get("state_group")
+        if state_group_param:
+            state_groups = [group.strip() for group in state_group_param.split(",") if group.strip()]
+            if not state_groups or any(group not in WORK_ITEM_STATE_GROUPS for group in state_groups):
+                return Response({"error": "invalid_state_group"}, status=status.HTTP_400_BAD_REQUEST)
+            issue_queryset = issue_queryset.filter(state__group__in=state_groups)
+            total_issue_queryset = total_issue_queryset.filter(state__group__in=state_groups)
+
+        search_param = (request.GET.get("search") or "").strip()
+        if search_param:
+            search_filter = Q(name__icontains=search_param)
+            # Match whole integers only, as work item search does.
+            for sequence_id in re.findall(r"\b\d+\b", search_param):
+                # Check the length first: int() of a very long digit run can itself fail.
+                if len(sequence_id) <= MAX_SEQUENCE_ID_DIGITS and int(sequence_id) <= MAX_SEQUENCE_ID:
+                    search_filter |= Q(sequence_id=int(sequence_id))
+            issue_queryset = issue_queryset.filter(search_filter)
+            total_issue_queryset = total_issue_queryset.filter(search_filter)
+
         # Priority Ordering
         if order_by_param == "priority" or order_by_param == "-priority":
             priority_order = priority_order if order_by_param == "priority" else priority_order[::-1]
@@ -516,6 +585,7 @@ class IssueListCreateAPIEndpoint(BaseAPIView):
         operation_id="create_work_item",
         summary="Create work item",
         description="Create a new work item in the specified project with the provided details.",
+        parameters=[DEFAULT_ASSIGNEE_PARAMETER],
         request=OpenApiRequest(
             request=IssueSerializer,
             examples=[ISSUE_CREATE_EXAMPLE],
@@ -544,7 +614,9 @@ class IssueListCreateAPIEndpoint(BaseAPIView):
             context={
                 "project_id": project_id,
                 "workspace_id": project.workspace_id,
-                "default_assignee_id": project.default_assignee_id,
+                "default_assignee_id": (
+                    None if request.GET.get("default_assignee", "").lower() == "false" else project.default_assignee_id
+                ),
             },
         )
 

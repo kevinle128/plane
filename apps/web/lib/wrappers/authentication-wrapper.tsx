@@ -13,6 +13,7 @@ import { LogoSpinner } from "@/components/common/logo-spinner";
 // helpers
 import { isValidNextPath } from "@plane/utils";
 import { EPageTypes } from "@/helpers/authentication.helper";
+import { DEVICE_PATH, getDeviceReturnPath, getSafeDeviceNextPath } from "@/helpers/device-return-path";
 // hooks
 import { useWorkspace } from "@/hooks/store/use-workspace";
 import { useUser, useUserProfile, useUserSettings } from "@/hooks/store/user";
@@ -39,11 +40,22 @@ type TAuthenticationWrapper = {
 // to use.
 const isValidURL = isValidNextPath;
 
+/**
+ * Path to come back to after sign-in. A page keeps no query string, except
+ * /device, which needs its code to confirm the grant.
+ */
+const getReturnPath = (pathname: string | null, searchParams: { get: (name: string) => string | null }): string => {
+  if (pathname !== DEVICE_PATH) return pathname ?? "";
+  return getDeviceReturnPath(searchParams.get("code"));
+};
+
 export const AuthenticationWrapper = observer(function AuthenticationWrapper(props: TAuthenticationWrapper) {
   const pathname = usePathname();
   const router = useAppRouter();
   const searchParams = useSearchParams();
   const nextPath = searchParams.get("next_path");
+  const returnPath = getReturnPath(pathname, searchParams);
+  const returnQuery = returnPath ? `?next_path=${encodeURIComponent(returnPath)}` : ``;
   // props
   const { children, pageType = EPageTypes.AUTHENTICATED } = props;
   // hooks
@@ -105,7 +117,9 @@ export const AuthenticationWrapper = observer(function AuthenticationWrapper(pro
         router.push(currentRedirectRoute);
         return <></>;
       } else {
-        router.push("/onboarding");
+        // A new user returns from sign-up to this page with the device link in next_path.
+        const deviceNextPath = getSafeDeviceNextPath(nextPath);
+        router.push(deviceNextPath ? `/onboarding?next_path=${encodeURIComponent(deviceNextPath)}` : "/onboarding");
         return <></>;
       }
     }
@@ -113,7 +127,7 @@ export const AuthenticationWrapper = observer(function AuthenticationWrapper(pro
 
   if (pageType === EPageTypes.ONBOARDING) {
     if (!currentUser?.id) {
-      router.push(`/${pathname ? `?next_path=${pathname}` : ``}`);
+      router.push(`/${returnQuery}`);
       return <></>;
     } else {
       if (currentUser && currentUserProfile?.id && isUserOnboard) {
@@ -126,7 +140,7 @@ export const AuthenticationWrapper = observer(function AuthenticationWrapper(pro
 
   if (pageType === EPageTypes.SET_PASSWORD) {
     if (!currentUser?.id) {
-      router.push(`/${pathname ? `?next_path=${pathname}` : ``}`);
+      router.push(`/${returnQuery}`);
       return <></>;
     } else {
       if (currentUser && !currentUser?.is_password_autoset && currentUserProfile?.id && isUserOnboard) {
@@ -141,11 +155,12 @@ export const AuthenticationWrapper = observer(function AuthenticationWrapper(pro
     if (currentUser?.id) {
       if (currentUserProfile && currentUserProfile?.id && isUserOnboard) return <>{children}</>;
       else {
-        router.push(`/onboarding`);
+        // Keep the device confirm link through onboarding.
+        router.push(pathname === DEVICE_PATH ? `/onboarding${returnQuery}` : `/onboarding`);
         return <></>;
       }
     } else {
-      router.push(`/${pathname ? `?next_path=${pathname}` : ``}`);
+      router.push(`/${returnQuery}`);
       return <></>;
     }
   }

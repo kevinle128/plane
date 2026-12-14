@@ -8,3 +8,6 @@ node_modules/
 out/
 pnpm-lock.yaml
 storybook-static/
+
+# Skill files are served byte for byte; a formatter must not change their digest.
+apps/api/plane_mcp/skills/
