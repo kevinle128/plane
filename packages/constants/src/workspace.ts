@@ -46,6 +46,8 @@ export const RESTRICTED_URLS: string[] = [
   "config",
   "live",
   "admin",
+  "device",
+  "mcp",
   "m",
   "import",
   "importers",

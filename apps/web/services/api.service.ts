@@ -8,6 +8,7 @@
 import type { AxiosInstance, AxiosRequestConfig } from "axios";
 import { create } from "axios";
 import { normalizeAPIRequestURL } from "@plane/services";
+import { DEVICE_PATH, getDeviceReturnPath } from "@/helpers/device-return-path";
 
 export abstract class APIService {
   protected baseURL: string;
@@ -48,7 +49,12 @@ export abstract class APIService {
           // letting the sign-in screen render. Only bounce away from private
           // routes.
           if (currentPath !== "/") {
-            window.location.replace(`/${currentPath ? `?next_path=${encodeURIComponent(currentPath)}` : ``}`);
+            // The device page needs its code to survive the sign-in round trip.
+            const returnPath =
+              currentPath === DEVICE_PATH
+                ? getDeviceReturnPath(new URLSearchParams(window.location.search).get("code"))
+                : currentPath;
+            window.location.replace(`/${returnPath ? `?next_path=${encodeURIComponent(returnPath)}` : ``}`);
           }
         }
         return Promise.reject(error);

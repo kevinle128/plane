@@ -18,6 +18,7 @@ from celery import shared_task
 
 # Module imports
 from plane.db.models import (
+    DeviceAuthorization,
     EmailNotificationLog,
     PageVersion,
     APIActivityLog,
@@ -29,6 +30,8 @@ from plane.utils.exception_logger import log_exception
 
 logger = logging.getLogger("plane.worker")
 BATCH_SIZE = 500
+# How long an expired device sign-in grant is kept before it is removed.
+DEVICE_AUTHORIZATION_RETENTION = timedelta(days=1)
 
 
 def process_cleanup_task(
@@ -158,6 +161,19 @@ def get_webhook_logs_queryset():
     )
 
 
+def get_expired_device_authorizations_queryset():
+    """Get device sign-in grants that expired before the retention window.
+
+    The API token a grant issued is not removed: the grant only points at it.
+    """
+    cutoff_time = timezone.now() - DEVICE_AUTHORIZATION_RETENTION
+    return (
+        DeviceAuthorization.all_objects.filter(expires_at__lte=cutoff_time)
+        .values_list("id", flat=True)
+        .iterator(chunk_size=BATCH_SIZE)
+    )
+
+
 @shared_task
 def delete_api_logs():
     """Delete old API activity logs."""
@@ -205,4 +221,14 @@ def delete_webhook_logs():
         queryset_func=get_webhook_logs_queryset,
         model=WebhookLog,
         task_name="Webhook Log",
+    )
+
+
+@shared_task
+def delete_expired_device_authorizations():
+    """Delete expired device sign-in grants, which anonymous clients can create."""
+    process_cleanup_task(
+        queryset_func=get_expired_device_authorizations_queryset,
+        model=DeviceAuthorization,
+        task_name="Device Authorization",
     )

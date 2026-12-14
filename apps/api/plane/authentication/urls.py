@@ -46,6 +46,11 @@ from .views import (
     GiteaOauthInitiateEndpoint,
     GiteaCallbackSpaceEndpoint,
     GiteaOauthInitiateSpaceEndpoint,
+    DeviceConfirmEndpoint,
+    DeviceRevokeEndpoint,
+    DeviceStartEndpoint,
+    DeviceTokenEndpoint,
+    DeviceVerificationEndpoint,
 )
 
 urlpatterns = [
@@ -57,6 +62,12 @@ urlpatterns = [
     # signout
     path("sign-out/", SignOutAuthEndpoint.as_view(), name="sign-out"),
     path("spaces/sign-out/", SignOutAuthSpaceEndpoint.as_view(), name="space-sign-out"),
+    # device sign-in
+    path("device/", DeviceVerificationEndpoint.as_view(), name="device-verification"),
+    path("device/start/", DeviceStartEndpoint.as_view(), name="device-start"),
+    path("device/token/", DeviceTokenEndpoint.as_view(), name="device-token"),
+    path("device/confirm/", DeviceConfirmEndpoint.as_view(), name="device-confirm"),
+    path("device/revoke/", DeviceRevokeEndpoint.as_view(), name="device-revoke"),
     # csrf token
     path("get-csrf-token/", CSRFTokenEndpoint.as_view(), name="get_csrf_token"),
     # Magic sign in

@@ -7,10 +7,12 @@
 import React from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useTranslation } from "@plane/i18n";
 import { PlaneLockup } from "@plane/blocks/icons";
 import { PageHead } from "@/components/core/page-title";
 import { EAuthModes } from "@/helpers/authentication.helper";
+import { getSafeDeviceNextPath } from "@/helpers/device-return-path";
 import { useInstance } from "@/hooks/store/use-instance";
 
 const authContentMap = {
@@ -36,8 +38,15 @@ export const AuthHeader = observer(function AuthHeader({ type }: AuthHeaderProps
   const { t } = useTranslation();
   // store
   const { config } = useInstance();
+  // router
+  const searchParams = useSearchParams();
   // derived values
   const enableSignUpConfig = config?.enable_signup ?? false;
+  // Keep the device confirm link when switching between sign-in ("/") and sign-up.
+  const deviceNextPath = getSafeDeviceNextPath(searchParams.get("next_path"));
+  const linkHref = deviceNextPath
+    ? `${type === EAuthModes.SIGN_IN ? "/sign-up" : "/"}?next_path=${encodeURIComponent(deviceNextPath)}`
+    : authContentMap[type].linkHref;
 
   return (
     <AuthHeaderBase
@@ -46,10 +55,7 @@ export const AuthHeader = observer(function AuthHeader({ type }: AuthHeaderProps
         enableSignUpConfig && (
           <div className="flex flex-col items-end text-center text-body-xs-medium text-tertiary sm:flex-row sm:items-center sm:gap-2">
             <span className="text-body-sm-regular text-tertiary">{t(authContentMap[type].text)}</span>
-            <Link
-              href={authContentMap[type].linkHref}
-              className="text-body-sm-semibold text-accent-primary hover:underline"
-            >
+            <Link href={linkHref} className="text-body-sm-semibold text-accent-primary hover:underline">
               {t(authContentMap[type].linkText)}
             </Link>
           </div>

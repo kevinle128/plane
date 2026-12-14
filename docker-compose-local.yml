@@ -84,6 +84,27 @@ services:
     ports:
       - "8000:8000"
 
+  mcp:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile.dev
+      args:
+        DOCKER_BUILDKIT: 1
+    restart: unless-stopped
+    networks:
+      - dev_env
+    volumes:
+      - ./apps/api:/code
+    command: uvicorn plane_mcp.server:app --host 0.0.0.0 --port 8001 --reload
+    env_file:
+      - ./apps/api/.env
+    environment:
+      PLANE_MCP_API_URL: http://api:8000
+    depends_on:
+      - api
+    ports:
+      - "8001:8001"
+
   worker:
     build:
       context: ./apps/api
