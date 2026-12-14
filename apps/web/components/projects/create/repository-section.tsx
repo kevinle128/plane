@@ -50,9 +50,9 @@ function RepositoryRow(props: {
   const { row, name, selectedId, onSelect } = props;
   const { t } = useTranslation();
   const state = describeRepositoryRow(row, selectedId);
-  const availabilityText =
-    state.availability === "already_used"
-      ? t("agent_git.repository.already_used", { project: state.boundProjectName ?? "" })
+  const alsoInText =
+    state.alsoInProjectNames.length > 0
+      ? t("agent_git.repository.also_in", { projects: state.alsoInProjectNames.join(", ") })
       : null;
 
   return (
@@ -76,7 +76,7 @@ function RepositoryRow(props: {
       <span className="rounded-full bg-layer-1 px-2 py-0.5 text-caption-sm-regular text-secondary">
         {row.private ? t("agent_git.repository.private") : t("agent_git.repository.public")}
       </span>
-      {availabilityText && <span className="text-caption-sm-medium text-tertiary">{availabilityText}</span>}
+      {alsoInText && <span className="text-caption-sm-medium text-tertiary">{alsoInText}</span>}
     </label>
   );
 }

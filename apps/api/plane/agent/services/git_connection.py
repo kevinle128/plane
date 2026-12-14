@@ -23,6 +23,7 @@ from plane.db.models import (
     AgentGitPolicy,
     AgentGitProvider,
     AgentGitRepository,
+    ProjectMember,
     ProjectRepositoryBinding,
 )
 from plane.license.utils.encryption import decrypt_data, encrypt_data
@@ -114,12 +115,14 @@ def binding_availability(binding):
     return {"available": True, "reason": ""}
 
 
-def resolve_binding_request(workspace, repository):
-    """Validate the ``repository`` part of a project create request.
+def resolve_binding_request(workspace, repository, project=None):
+    """Validate a ``repository`` request that binds a catalog row to a project.
 
     Only the catalog row ID and an optional ``base_ref`` are read. Provider,
     host, IDs and URLs always come from this workspace's catalog row, so
-    other client-supplied fields are ignored. Returns the binding field values.
+    other client-supplied fields are ignored. With ``project`` set, the
+    request is refused when that project already has the repository. A
+    repository may be bound to many projects. Returns the binding field values.
     """
     if not isinstance(repository, dict):
         raise ProviderError("invalid_repository", "", http_status=400)
@@ -143,15 +146,21 @@ def resolve_binding_request(workspace, repository):
     if row.account.state != AgentGitAccountState.ATTACHED:
         raise ProviderError("repository_unavailable", row.provider, http_status=409)
 
-    base_ref = repository.get("base_ref") or row.default_branch
+    requested_ref = repository.get("base_ref")
+    base_ref = requested_ref or row.default_branch
     if not is_valid_ref_name(base_ref):
-        raise ProviderError("invalid_base_ref", row.provider, http_status=400)
+        # Without an explicit ref the repository itself is the problem, not the request.
+        code = "invalid_base_ref" if requested_ref else "invalid_default_branch"
+        raise ProviderError(code, row.provider, http_status=400)
 
     connection = row.account.connection
-    if ProjectRepositoryBinding.objects.filter(
-        workspace=workspace, provider=row.provider, host=connection.host, external_repository_id=row.external_id
-    ).exists():
-        raise ProviderError("repository_already_bound", row.provider, http_status=409)
+    if (
+        project is not None
+        and ProjectRepositoryBinding.objects.filter(
+            project=project, provider=row.provider, host=connection.host, external_repository_id=row.external_id
+        ).exists()
+    ):
+        raise ProviderError("repository_already_in_project", row.provider, http_status=409)
     return {
         "workspace": workspace,
         "account": row.account,
@@ -164,6 +173,51 @@ def resolve_binding_request(workspace, repository):
         "default_branch": row.default_branch,
         "base_ref": base_ref,
     }
+
+
+def primary_binding(project_id):
+    """The binding an agent run uses: the earliest active binding of the project, or ``None``.
+
+    A project may have several repositories; a run needs one, so the choice is
+    fixed (earliest added) instead of depending on database row order.
+    """
+    return (
+        ProjectRepositoryBinding.objects.select_related("account", "account__connection")
+        .filter(project_id=project_id, deleted_at__isnull=True)
+        .order_by("created_at", "id")
+        .first()
+    )
+
+
+def visible_projects_by_repository(user, workspace, external_repository_ids, exclude_project_id=None):
+    """Map ``(provider, host, external_repository_id)`` to the projects that hold the repository.
+
+    Only bindings of ``external_repository_ids`` are read, so a caller pays for
+    the rows it shows. Only projects where ``user`` is an active member are
+    listed, so a binding never reveals a project the caller cannot see. Each
+    project is a dict ``{id, name, identifier}``, ordered by name.
+    """
+    if not external_repository_ids:
+        return {}
+    member_projects = ProjectMember.objects.filter(
+        member=user, workspace=workspace, is_active=True, project__deleted_at__isnull=True
+    ).values("project_id")
+    bindings = ProjectRepositoryBinding.objects.filter(
+        workspace=workspace,
+        deleted_at__isnull=True,
+        project_id__in=member_projects,
+        external_repository_id__in=external_repository_ids,
+    )
+    if exclude_project_id is not None:
+        bindings = bindings.exclude(project_id=exclude_project_id)
+    grouped = {}
+    for binding in bindings.select_related("project").order_by("project__name", "project_id"):
+        key = (binding.provider, binding.host, binding.external_repository_id)
+        project = binding.project
+        grouped.setdefault(key, []).append(
+            {"id": str(project.id), "name": project.name, "identifier": project.identifier}
+        )
+    return grouped
 
 
 def binding_summary(binding):

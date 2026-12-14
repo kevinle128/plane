@@ -30,6 +30,14 @@ export const agentGitConnectionsKey = (workspaceSlug: string) => `AGENT_GIT_CONN
 /** SWR key of the repository catalog of a workspace. */
 export const agentGitRepositoriesKey = (workspaceSlug: string) => `AGENT_GIT_REPOSITORIES_${workspaceSlug}`;
 
+/** SWR key of the repositories of one project. */
+export const projectRepositoriesKey = (workspaceSlug: string, projectId: string) =>
+  `PROJECT_REPOSITORIES_${workspaceSlug}_${projectId}`;
+
+/** SWR key of the catalog rows a project can still add. */
+export const projectRepositoryCandidatesKey = (workspaceSlug: string, projectId: string) =>
+  `PROJECT_REPOSITORY_CANDIDATES_${workspaceSlug}_${projectId}`;
+
 /** Shown when the connections cannot load, so a failed request does not look like "not connected". */
 export function AgentGitConnectionsError({ onRetry }: { onRetry: () => void }) {
   const { t } = useTranslation();

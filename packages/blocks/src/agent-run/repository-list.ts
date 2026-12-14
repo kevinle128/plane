@@ -29,8 +29,9 @@ export type TRepositoryFilters = {
 export type TRepositoryRowState = {
   selectable: boolean;
   selected: boolean;
-  availability: "available" | "already_used";
-  boundProjectName: string | null;
+  availability: "available" | "unavailable";
+  /** Names of the other projects that already use this repository. */
+  alsoInProjectNames: string[];
 };
 
 const byText = (a: string, b: string) => a.localeCompare(b);
@@ -70,14 +71,17 @@ export function getRepositoryOwners(rows: TAgentGitRepository[]): string[] {
   return [...new Set(rows.map((row) => row.owner_login))].toSorted(byText);
 }
 
-/** Selection and availability of one row; a repository used by another project is never selectable. */
+/**
+ * Selection and availability of one row. A repository may be in many projects, so other projects only
+ * add a note. A row without a usable default branch stays selectable, because the create form lets the
+ * user type a base branch; `availability` still reports it for callers that need a default branch.
+ */
 export function describeRepositoryRow(row: TAgentGitRepository, selectedId: string | null): TRepositoryRowState {
-  const usedElsewhere = !row.available;
   return {
-    selectable: !usedElsewhere,
-    selected: !usedElsewhere && row.id === selectedId,
-    availability: usedElsewhere ? "already_used" : "available",
-    boundProjectName: row.bound_project?.name ?? null,
+    selectable: true,
+    selected: row.id === selectedId,
+    availability: row.available ? "available" : "unavailable",
+    alsoInProjectNames: row.bound_projects.map((project) => project.name),
   };
 }
 

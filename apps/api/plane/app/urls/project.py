@@ -18,6 +18,8 @@ from plane.app.views import (
     UserProjectRolesEndpoint,
     ProjectArchiveUnarchiveEndpoint,
     ProjectMemberPreferenceEndpoint,
+    ProjectRepositoriesEndpoint,
+    ProjectRepositoryEndpoint,
 )
 
 
@@ -98,6 +100,16 @@ urlpatterns = [
         "workspaces/<str:slug>/projects/<uuid:project_id>/project-members/me/",
         ProjectMemberUserEndpoint.as_view(),
         name="project-member-view",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/repositories/",
+        ProjectRepositoriesEndpoint.as_view(),
+        name="project-repositories",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/repositories/<uuid:pk>/",
+        ProjectRepositoryEndpoint.as_view(),
+        name="project-repository",
     ),
     path(
         "workspaces/<str:slug>/user-favorite-projects/",

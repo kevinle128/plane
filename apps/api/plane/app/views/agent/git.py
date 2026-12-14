@@ -10,9 +10,11 @@ rules live in ``plane.agent.services``.
 
 # Python imports
 import logging
+import uuid
 
 # Django imports
 from django.db import DatabaseError, transaction
+from django.db.models import Exists, OuterRef
 from django.http import Http404
 from django.utils import timezone
 
@@ -23,6 +25,7 @@ from rest_framework.response import Response
 # Module imports
 from plane.agent.git_providers.base import ProviderError
 from plane.agent.services import git_connection, github_connection, gitlab_connection
+from plane.agent.services.branch_name import is_valid_ref_name
 from plane.app.permissions import ROLE, allow_permission
 from plane.app.serializers.agent_git import (
     AgentGitAccountSerializer,
@@ -42,6 +45,7 @@ from plane.db.models import (
     AgentGitProvider,
     AgentGitRepository,
     AgentGithubDeviceAuthorizationKind,
+    ProjectMember,
     ProjectRepositoryBinding,
     Workspace,
 )
@@ -250,17 +254,47 @@ class AgentGitAccountDetailEndpoint(BaseAPIView):
 
 
 class AgentGitRepositoriesEndpoint(BaseAPIView):
-    """Repositories of attached accounts on connected connections (workspace Admins and Members)."""
+    """Repositories of attached accounts on connected connections (workspace Admins and Members).
+
+    A repository may be in many projects. ``bound_projects`` lists only the
+    projects the caller is an active member of. ``exclude_project`` hides the
+    repositories that project already has and reports how many it hid.
+    """
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER], level="WORKSPACE")
     def get(self, request, slug):
+        workspace = Workspace.objects.get(slug=slug)
         queryset = AgentGitRepository.objects.filter(
-            workspace__slug=slug,
+            workspace=workspace,
             account__state=AgentGitAccountState.ATTACHED,
             account__deleted_at__isnull=True,
             account__connection__status=AgentGitConnectionStatus.CONNECTED,
             account__connection__deleted_at__isnull=True,
         ).select_related("account", "account__connection")
+
+        excluded_count = None
+        exclude_project = request.query_params.get("exclude_project")
+        if exclude_project:
+            try:
+                exclude_project_id = uuid.UUID(exclude_project)
+            except ValueError:
+                return Response({"error": "invalid_exclude_project"}, status=status.HTTP_400_BAD_REQUEST)
+            if not ProjectMember.objects.filter(
+                workspace=workspace, project_id=exclude_project_id, member=request.user, is_active=True
+            ).exists():
+                return Response({"error": "You don't have the required permissions."}, status=status.HTTP_403_FORBIDDEN)
+            in_project = ProjectRepositoryBinding.objects.filter(
+                project_id=exclude_project_id,
+                deleted_at__isnull=True,
+                provider=OuterRef("provider"),
+                host=OuterRef("account__connection__host"),
+                external_repository_id=OuterRef("external_id"),
+            )
+            queryset = queryset.annotate(in_project=Exists(in_project))
+            # Counted over the whole eligible catalog, not the page or the search.
+            excluded_count = queryset.filter(in_project=True).count()
+            queryset = queryset.filter(in_project=False)
+
         provider = request.query_params.get("provider")
         if provider:
             queryset = queryset.filter(provider=provider)
@@ -280,19 +314,18 @@ class AgentGitRepositoriesEndpoint(BaseAPIView):
         next_cursor = str(offset + REPOSITORY_PAGE_SIZE) if len(rows) > REPOSITORY_PAGE_SIZE else None
         rows = rows[:REPOSITORY_PAGE_SIZE]
         results = AgentGitRepositorySerializer(rows, many=True).data
-        bound = {
-            (binding.provider, binding.host, binding.external_repository_id): binding.project
-            for binding in ProjectRepositoryBinding.objects.filter(
-                workspace__slug=slug, external_repository_id__in={row.external_id for row in rows}
-            ).select_related("project")
-        }
+        projects_by_repository = git_connection.visible_projects_by_repository(
+            request.user, workspace, external_repository_ids={row.external_id for row in rows}
+        )
         for row, item in zip(rows, results):
-            project = bound.get((row.provider, row.account.connection.host, row.external_id))
-            item["bound_project"] = (
-                {"id": str(project.id), "name": project.name, "identifier": project.identifier} if project else None
-            )
-            item["available"] = project is None
-        return Response({"results": results, "next_cursor": next_cursor}, status=status.HTTP_200_OK)
+            key = (row.provider, row.account.connection.host, row.external_id)
+            item["bound_projects"] = projects_by_repository.get(key, [])
+            # A repository without a usable default branch cannot be bound.
+            item["available"] = is_valid_ref_name(row.default_branch)
+        body = {"results": results, "next_cursor": next_cursor}
+        if excluded_count is not None:
+            body["excluded_count"] = excluded_count
+        return Response(body, status=status.HTTP_200_OK)
 
 
 class AgentGitPolicyEndpoint(BaseAPIView):

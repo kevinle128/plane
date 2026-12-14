@@ -13,13 +13,17 @@ import type {
   TAgentGitError,
   TAgentGitPolicy,
   TAgentGitProvider,
+  TAgentGitRepository,
   TAgentGitRepositoryPage,
+  TProjectRepository,
   TAgentGitlabConnectInput,
   TAgentGitRepositoryQuery,
   TAgentGithubDeviceAuthorization,
   TAgentGithubDeviceAuthorizationKind,
 } from "@plane/types";
 import { APIService } from "@/services/api.service";
+
+const MAX_REPOSITORY_PAGES = 50;
 
 /**
  * API error body with the HTTP status. A body that is not JSON (for example an HTML 502 page) gives an
@@ -145,6 +149,58 @@ export class AgentGitService extends APIService {
   ): Promise<TAgentGitRepositoryPage> {
     return this.get(`${this.base(workspaceSlug)}/repositories/`, { params: query })
       .then((response) => response?.data)
+      .catch((error) => {
+        throw toAgentGitError(error);
+      });
+  }
+
+  /**
+   * Every catalog row that matches `query`. The API pages by 100 rows; this reads each page so search
+   * and owner filters see all rows. `excluded_count` comes from the first page.
+   */
+  async listAllRepositories(
+    workspaceSlug: string,
+    query: Omit<TAgentGitRepositoryQuery, "cursor"> = {}
+  ): Promise<{ results: TAgentGitRepository[]; excluded_count?: number }> {
+    const results: TAgentGitRepository[] = [];
+    let excludedCount: number | undefined;
+    let cursor: string | undefined;
+    for (let page = 0; page < MAX_REPOSITORY_PAGES; page += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- each page needs the cursor of the previous page
+      const result = await this.listRepositories(workspaceSlug, cursor ? { ...query, cursor } : query);
+      results.push(...result.results);
+      if (page === 0) excludedCount = result.excluded_count;
+      if (!result.next_cursor) break;
+      cursor = result.next_cursor;
+    }
+    return { results, excluded_count: excludedCount };
+  }
+
+  async listProjectRepositories(workspaceSlug: string, projectId: string): Promise<TProjectRepository[]> {
+    return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/repositories/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw toAgentGitError(error);
+      });
+  }
+
+  async addProjectRepository(
+    workspaceSlug: string,
+    projectId: string,
+    repositoryId: string
+  ): Promise<TProjectRepository> {
+    return this.post(`/api/workspaces/${workspaceSlug}/projects/${projectId}/repositories/`, {
+      repository_id: repositoryId,
+    })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw toAgentGitError(error);
+      });
+  }
+
+  async removeProjectRepository(workspaceSlug: string, projectId: string, bindingId: string): Promise<void> {
+    return this.delete(`/api/workspaces/${workspaceSlug}/projects/${projectId}/repositories/${bindingId}/`)
+      .then(() => undefined)
       .catch((error) => {
         throw toAgentGitError(error);
       });

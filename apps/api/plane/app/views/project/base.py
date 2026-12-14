@@ -8,7 +8,7 @@ import json
 
 # Django imports
 from django.core.serializers.json import DjangoJSONEncoder
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.db.models import Exists, F, OuterRef, Prefetch, Q, Subquery, Count
 from django.utils import timezone
 
@@ -47,10 +47,6 @@ from plane.db.models import (
 from plane.db.models.intake import IntakeIssueStatus
 from plane.utils.host import base_host
 from plane.utils.order_queryset import PROJECT_ORDER_BY_ALLOWLIST, sanitize_order_by
-
-
-class _RepositoryAlreadyBound(Exception):
-    """Raised inside the project create transaction to roll it back on a bind conflict."""
 
 
 class ProjectViewSet(BaseViewSet):
@@ -280,16 +276,10 @@ class ProjectViewSet(BaseViewSet):
 
         serializer = ProjectSerializer(data=project_data, context={"workspace_id": workspace.id})
         if serializer.is_valid():
-            # Project, members, states and binding are saved together, so a bind
-            # conflict never leaves a project without the binding it asked for.
-            try:
-                with transaction.atomic():
-                    binding = self._create_project_records(request, serializer, binding_fields)
-            except _RepositoryAlreadyBound:
-                return Response(
-                    {"error": "repository_already_bound", "provider": binding_fields["provider"]},
-                    status=status.HTTP_409_CONFLICT,
-                )
+            # Project, members, states and binding are saved together, so a failure
+            # never leaves a project without the binding it asked for.
+            with transaction.atomic():
+                binding = self._create_project_records(request, serializer, binding_fields)
 
             project = self.get_queryset().filter(pk=serializer.data["id"]).first()
 
@@ -346,12 +336,7 @@ class ProjectViewSet(BaseViewSet):
 
         if binding_fields is None:
             return None
-        try:
-            with transaction.atomic():
-                return ProjectRepositoryBinding.objects.create(project=serializer.instance, **binding_fields)
-        except IntegrityError:
-            # Another request bound the same repository first; roll back the whole project.
-            raise _RepositoryAlreadyBound()
+        return ProjectRepositoryBinding.objects.create(project=serializer.instance, **binding_fields)
 
     def partial_update(self, request, slug, pk=None):
         # try:

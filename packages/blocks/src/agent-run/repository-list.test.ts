@@ -29,7 +29,7 @@ function repo(overrides: Partial<TAgentGitRepository>): TAgentGitRepository {
     default_branch: "main",
     web_url: "https://github.com/plane-mini/api",
     available: true,
-    bound_project: null,
+    bound_projects: [],
     ...overrides,
   };
 }
@@ -100,18 +100,34 @@ describe("describeRepositoryRow", () => {
       selectable: true,
       selected: true,
       availability: "available",
-      boundProjectName: null,
+      alsoInProjectNames: [],
     });
     expect(describeRepositoryRow(ROWS[0], null).selected).toBe(false);
   });
 
-  it("marks a repository used by another project as unavailable and never selected", () => {
-    const bound = repo({ id: "b", available: false, bound_project: { id: "p", name: "Atlas", identifier: "ATL" } });
-    expect(describeRepositoryRow(bound, "b")).toEqual({
-      selectable: false,
-      selected: false,
-      availability: "already_used",
-      boundProjectName: "Atlas",
+  it("keeps a repository used by other projects selectable and names those projects", () => {
+    const shared = repo({
+      id: "b",
+      bound_projects: [
+        { id: "p1", name: "Atlas", identifier: "ATL" },
+        { id: "p2", name: "BLR", identifier: "BLR" },
+      ],
+    });
+    expect(describeRepositoryRow(shared, "b")).toEqual({
+      selectable: true,
+      selected: true,
+      availability: "available",
+      alsoInProjectNames: ["Atlas", "BLR"],
+    });
+  });
+
+  it("keeps a row without a usable default branch selectable so a base branch can be typed", () => {
+    const unavailable = repo({ id: "u", available: false });
+    expect(describeRepositoryRow(unavailable, "u")).toEqual({
+      selectable: true,
+      selected: true,
+      availability: "unavailable",
+      alsoInProjectNames: [],
     });
   });
 });
