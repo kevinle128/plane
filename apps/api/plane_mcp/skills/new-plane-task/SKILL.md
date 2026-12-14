@@ -17,11 +17,15 @@ Tools (Plane MCP): `search_plane_tasks`, `list_plane_modules`, `create_plane_tas
    - No project: stop. Tell the user: "Ask a Plane admin to add this repository to a project."
    - The tool asks the user to sign in to Plane: stop, and show that text to the user.
    - One project: use it. More than one: ask in step 3.
-   **Master repository.** If the repository has a `.gitmodules` file, it is a master repository: plans are made
-   here and each task belongs to one submodule. Run `git config -f .gitmodules --get-regexp '^submodule\..*\.(path|url)$'`
-   to list each submodule's path and remote. If a submodule's project lookup (`search_plane_tasks` with its
-   `remote`) does not return the chosen project, name those submodules to the user: "Ask a Plane admin to add
-   these repositories to the project." The master repository's project must have every submodule.
+   **Master repository or single repository.** Decide from the situation, not by default:
+   - No `.gitmodules` file in the repository: it is a single-repository project. Every task uses the current
+     repository. Skip every submodule rule below.
+   - A `.gitmodules` file exists: run `git config -f .gitmodules --get-regexp '^submodule\..*\.(path|url)$'` to list
+     each submodule's path and remote, and look each remote up with `search_plane_tasks` (`remote` set to it).
+     When one or more submodules belong to the chosen project, this is a master repository: plans are made here
+     and each task belongs to one submodule. Name the submodules that are missing from that project to the user:
+     "Ask a Plane admin to add these repositories to the project." When no submodule belongs to the project,
+     treat it as a single-repository project and skip the submodule rules.
    Then call `list_plane_modules` for the chosen project (when there is more than one project, after the user
    picks one in step 3). If `modules_enabled` is false or `modules` is empty, the task gets no module: skip
    every module rule below. Otherwise find the module in step 3.
