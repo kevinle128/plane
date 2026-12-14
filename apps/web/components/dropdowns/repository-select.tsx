@@ -43,7 +43,11 @@ export function RepositorySelect({ repositories, value, onChange, variant, disab
     <Select<RepositoryOption>
       getValues={getValues}
       value={repositories.find((repository) => repository.id === value) ?? null}
-      onChange={(id) => onChange(id && id !== NO_REPOSITORY ? id : null)}
+      placeholder={t("common.repository")}
+      onChange={(id) => {
+        const next = id && id !== NO_REPOSITORY ? id : null;
+        if ((value ?? null) !== next) onChange(next);
+      }}
       disabled={disabled}
       headerItems={[none]}
       getOptionValue={(repository) => repository.id}

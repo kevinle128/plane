@@ -50,6 +50,15 @@ def test_repository_binding_model_validation_move_and_delete(bindings):
 
     issue.repository_binding = other
     issue.save(update_fields=["repository_binding"])
+    with patch("plane.db.mixins.soft_delete_related_objects.delay"):
+        other.delete()
+    issue.refresh_from_db()
+    assert issue.repository_binding_id is None
+
+    other.deleted_at = None
+    other.save(update_fields=["deleted_at"])
+    issue.repository_binding = other
+    issue.save(update_fields=["repository_binding"])
     other.delete(soft=False)
     issue.refresh_from_db()
     assert issue.repository_binding_id is None
@@ -116,7 +125,8 @@ def test_write_read_clear_and_log_issue_repository(
             rejected = client.patch(path, {"repository_binding": invalid}, format="json")
             assert rejected.status_code == 400, rejected.data
 
-        for value in (str(binding.id), None, str(binding.id)):
+        # DRF clears a related field for an empty string; the activity must still be recorded.
+        for value in (str(binding.id), None, str(binding.id), "", str(binding.id)):
             updated = client.patch(path, {"repository_binding": value}, format="json")
             assert updated.status_code == update_status, updated.data
 
@@ -126,4 +136,4 @@ def test_write_read_clear_and_log_issue_repository(
         IssueActivity.objects.filter(issue_id=issue_id, field="repository_binding")
         .order_by("created_at")
         .values_list("old_value", "new_value")
-    ) == [(binding.full_name, None), (None, binding.full_name)]
+    ) == [(binding.full_name, None), (None, binding.full_name)] * 2

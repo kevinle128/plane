@@ -207,9 +207,11 @@ def track_repository(
     issue_activities,
     epoch,
 ):
-    old_id = current_instance.get("repository_binding")
-    requested_id = requested_data.get("repository_binding")
-    new_id = str(UUID(requested_id)) if requested_id is not None else None
+    # The serializer clears the binding for an empty string, so anything that is not a UUID means none.
+    old_raw = current_instance.get("repository_binding")
+    requested_raw = requested_data.get("repository_binding")
+    old_id = str(UUID(str(old_raw))) if old_raw and is_valid_uuid(str(old_raw)) else None
+    new_id = str(UUID(str(requested_raw))) if requested_raw and is_valid_uuid(str(requested_raw)) else None
     if old_id == new_id:
         return
     new_name = (

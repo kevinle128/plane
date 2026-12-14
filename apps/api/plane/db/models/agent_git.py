@@ -265,6 +265,12 @@ class ProjectRepositoryBinding(BaseModel):
     def __str__(self):
         return f"{self.full_name} for project {self.project_id}"
 
+    def delete(self, using=None, soft=True, *args, **kwargs):
+        if soft:
+            # The async soft-delete cleanup runs later; work items must not show a removed repository meanwhile.
+            self.issue_set.model.all_objects.filter(repository_binding=self).update(repository_binding=None)
+        return super().delete(using=using, soft=soft, *args, **kwargs)
+
 
 class AgentGitBranchFormat(models.TextChoices):
     ISSUE = "issue", "agent/<issue-identifier>-<run-short-id>"

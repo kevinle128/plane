@@ -188,6 +188,9 @@ class TestRemoteCredentialStripping:
             ("https://github.com/a/b?token=SECRET#x", "https://github.com/a/b"),
             ("git@github.com:a/b.git", "github.com:a/b.git"),
             ("github.com/a/b", "github.com/a/b"),
+            ("oauth2:SECRET@gitlab.com/g/r.git", "gitlab.com/g/r.git"),
+            ("user:SECRET@github.com:a/b.git", "github.com:a/b.git"),
+            ("github.com/a/b?token=SECRET#x", "github.com/a/b"),
         ],
     )
     def test_strip_remote_credentials(self, remote, expected):

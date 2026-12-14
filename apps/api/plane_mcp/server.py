@@ -46,7 +46,9 @@ def strip_remote_credentials(remote: str) -> str:
     """Drop the user and password of a URL remote, so a token in it never reaches Plane or its logs."""
     remote = remote.strip()
     if "://" not in remote:
-        return re.sub(r"^[^@/:\s]+@", "", remote)
+        # Query and fragment are not part of a repository locator, and may hold a token.
+        remote = re.split(r"[?#]", remote, maxsplit=1)[0]
+        return re.sub(r"^[^@/\s]+@(?=[^@/\s]+[:/])", "", remote)
     try:
         parts = urlsplit(remote)
         host = parts.hostname or ""
