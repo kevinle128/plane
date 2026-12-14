@@ -10,6 +10,8 @@ import type {
   IWorkspaceMemberMe,
   IWorkspaceMember,
   IWorkspaceMemberInvitation,
+  IWorkspaceDiscoverItem,
+  IWorkspaceJoinRequest,
   ILastActiveWorkspaceDetails,
   IWorkspaceSearchResults,
   IProductUpdateResponse,
@@ -112,6 +114,46 @@ export class WorkspaceService extends APIService {
   async userWorkspaceInvitations(): Promise<IWorkspaceMemberInvitation[]> {
     return this.get("/api/users/me/workspaces/invitations/")
       .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async discoverWorkspaces(): Promise<IWorkspaceDiscoverItem[]> {
+    return this.get("/api/users/me/workspaces/discover/")
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data ?? error;
+      });
+  }
+
+  async createWorkspaceJoinRequest(workspaceSlug: string, message: string): Promise<{ id: string; state: string }> {
+    return this.post(`/api/users/me/workspaces/${workspaceSlug}/join-requests/`, { message })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async getWorkspaceJoinRequests(workspaceSlug: string): Promise<IWorkspaceJoinRequest[]> {
+    return this.get(`/api/workspaces/${workspaceSlug}/join-requests/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data ?? error;
+      });
+  }
+
+  async approveWorkspaceJoinRequest(workspaceSlug: string, requestId: string, role: number): Promise<void> {
+    return this.post(`/api/workspaces/${workspaceSlug}/join-requests/${requestId}/approve/`, { role })
+      .then(() => undefined)
+      .catch((error) => {
+        throw error?.response?.data;
+      });
+  }
+
+  async rejectWorkspaceJoinRequest(workspaceSlug: string, requestId: string): Promise<void> {
+    return this.post(`/api/workspaces/${workspaceSlug}/join-requests/${requestId}/reject/`)
+      .then(() => undefined)
       .catch((error) => {
         throw error?.response?.data;
       });

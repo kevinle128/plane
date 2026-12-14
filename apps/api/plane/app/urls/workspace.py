@@ -6,6 +6,11 @@ from django.urls import path
 
 
 from plane.app.views import (
+    UserWorkspaceDiscoverEndpoint,
+    UserWorkspaceJoinRequestEndpoint,
+    WorkspaceJoinRequestEndpoint,
+    WorkspaceJoinRequestApproveEndpoint,
+    WorkspaceJoinRequestRejectEndpoint,
     UserWorkspaceInvitationsViewSet,
     WorkSpaceViewSet,
     WorkspaceJoinEndpoint,
@@ -84,6 +89,31 @@ urlpatterns = [
         name="workspace-join",
     ),
     # user join workspace
+    path(
+        "users/me/workspaces/discover/",
+        UserWorkspaceDiscoverEndpoint.as_view(),
+        name="user-workspace-discover",
+    ),
+    path(
+        "users/me/workspaces/<str:slug>/join-requests/",
+        UserWorkspaceJoinRequestEndpoint.as_view(),
+        name="user-workspace-join-request",
+    ),
+    path(
+        "workspaces/<str:slug>/join-requests/",
+        WorkspaceJoinRequestEndpoint.as_view(),
+        name="workspace-join-requests",
+    ),
+    path(
+        "workspaces/<str:slug>/join-requests/<uuid:pk>/approve/",
+        WorkspaceJoinRequestApproveEndpoint.as_view(),
+        name="workspace-join-request-approve",
+    ),
+    path(
+        "workspaces/<str:slug>/join-requests/<uuid:pk>/reject/",
+        WorkspaceJoinRequestRejectEndpoint.as_view(),
+        name="workspace-join-request-reject",
+    ),
     path(
         "workspaces/<str:slug>/members/",
         WorkSpaceMemberViewSet.as_view({"get": "list"}),

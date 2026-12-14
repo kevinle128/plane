@@ -8,7 +8,13 @@ import { useState, useEffect } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
 // icons
-import { ChevronDownOutline, LogOutOutline, MailsOutline, PlusCircleOutline } from "@makeplane/propel/icons";
+import {
+  BuildingOutline,
+  ChevronDownOutline,
+  LogOutOutline,
+  MailsOutline,
+  PlusCircleOutline,
+} from "@makeplane/propel/icons";
 // plane imports
 import { Icon } from "@makeplane/propel/components/icon";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@makeplane/propel/components/menu";
@@ -179,6 +185,12 @@ export const WorkspaceMenuRoot = observer(function WorkspaceMenuRoot(props: Work
                 render={<Link href="/create-workspace" className="min-h-8" />}
               />
             )}
+            <MenuItem
+              icon={<Icon icon={BuildingOutline} />}
+              label={t("workspace_join.menu_item")}
+              render={<Link href="/join-workspace" className="min-h-8" />}
+              onClick={handleItemClick}
+            />
             <MenuItem
               icon={<Icon icon={MailsOutline} />}
               label={t("workspace_invites")}
