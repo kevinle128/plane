@@ -19,6 +19,7 @@ import { MembersSettingsLoader } from "@/components/ui/loader/settings/members";
 import { useMember } from "@/hooks/store/use-member";
 // local imports
 import { WorkspaceInvitationsListItem } from "./invitations-list-item";
+import { WorkspaceJoinRequestsList } from "./join-requests-list";
 import { WorkspaceMembersListItem } from "./members-list-item";
 
 export const WorkspaceMembersList = observer(function WorkspaceMembersList(props: {
@@ -61,8 +62,10 @@ export const WorkspaceMembersList = observer(function WorkspaceMembersList(props
   const filteredMemberIds = workspaceSlug ? getFilteredWorkspaceMemberIds(workspaceSlug.toString()) : [];
   const searchedMemberIds = searchQuery ? getSearchedWorkspaceMemberIds(searchQuery) : filteredMemberIds;
   const searchedInvitationsIds = getSearchedWorkspaceInvitationIds(searchQuery);
+  // `map` returns a fresh array, so sorting it in place is safe; the web `lib` target has no `toSorted`
   const memberDetails = searchedMemberIds
     ?.map((memberId) => getWorkspaceMemberDetails(memberId))
+    // oxlint-disable-next-line unicorn/no-array-sort
     .sort((a, b) => {
       if (a?.is_active && !b?.is_active) return -1;
       if (!a?.is_active && b?.is_active) return 1;
@@ -101,6 +104,7 @@ export const WorkspaceMembersList = observer(function WorkspaceMembersList(props
           </Collapsible>
         </div>
       )}
+      {isAdmin && <WorkspaceJoinRequestsList />}
     </>
   );
 });

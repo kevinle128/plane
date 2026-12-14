@@ -32,6 +32,9 @@ export const coreRoutes: RouteConfigEntry[] = [
   // Create Workspace
   layout("./(all)/create-workspace/layout.tsx", [route("create-workspace", "./(all)/create-workspace/page.tsx")]),
 
+  // Join Workspace
+  layout("./(all)/join-workspace/layout.tsx", [route("join-workspace", "./(all)/join-workspace/page.tsx")]),
+
   // Onboarding
   layout("./(all)/onboarding/layout.tsx", [route("onboarding", "./(all)/onboarding/page.tsx")]),
 

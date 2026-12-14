@@ -26,12 +26,14 @@ import { useUserProfile, useUserSettings } from "@/hooks/store/user";
 import { WorkspaceService } from "@/services/workspace.service";
 // local components
 import { CommonOnboardingHeader } from "../common";
+import { WorkspaceCreationDisabledNotice } from "./creation-disabled-notice";
 
 type Props = {
   user: IUser | undefined;
   onComplete: (skipInvites?: boolean) => void;
   handleCurrentViewChange: () => void;
-  hasInvitations?: boolean;
+  // show the way back to the list of workspaces to join
+  canJoinExisting?: boolean;
 };
 
 const workspaceService = new WorkspaceService();
@@ -40,7 +42,7 @@ export const WorkspaceCreateStep = observer(function WorkspaceCreateStep({
   user,
   onComplete,
   handleCurrentViewChange,
-  hasInvitations = false,
+  canJoinExisting = false,
 }: Props) {
   // states
   const [slugError, setSlugError] = useState(false);
@@ -119,11 +121,7 @@ export const WorkspaceCreateStep = observer(function WorkspaceCreateStep({
   if (isWorkspaceCreationDisabled) {
     return (
       <div className="flex flex-col gap-10">
-        <span className="text-center text-body-sm-regular text-tertiary">
-          You don&apos;t seem to have any invites to a workspace and your instance admin has restricted creation of new
-          workspaces. Please ask a workspace owner or admin to invite you to a workspace first and come back to this
-          screen to join.
-        </span>
+        <WorkspaceCreationDisabledNotice />
       </div>
     );
   }
@@ -265,7 +263,7 @@ export const WorkspaceCreateStep = observer(function WorkspaceCreateStep({
           loading={isSubmitting}
           label={t("workspace_creation.button.default")}
         />
-        {hasInvitations && (
+        {canJoinExisting && (
           <Button
             variant="ghost"
             size="lg"
