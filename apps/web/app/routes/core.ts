@@ -46,6 +46,9 @@ export const coreRoutes: RouteConfigEntry[] = [
     route("workspace-invitations", "./(all)/workspace-invitations/page.tsx"),
   ]),
 
+  // Device sign-in confirmation
+  layout("./(all)/device/layout.tsx", [route("device", "./(all)/device/page.tsx")]),
+
   // ========================================================================
   // ALL APP ROUTES
   // ========================================================================

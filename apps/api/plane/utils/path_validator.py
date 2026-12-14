@@ -165,7 +165,7 @@ def get_safe_redirect_url(base_url: str, next_path: str = "", params: dict = {})
     Returns:
         str: The safe redirect URL
     """
-    from urllib.parse import urlencode
+    from urllib.parse import quote, urlencode
 
     # Validate the next path
     validated_path = validate_next_path(next_path)
@@ -179,7 +179,8 @@ def get_safe_redirect_url(base_url: str, next_path: str = "", params: dict = {})
 
     # Add the next path to the parameters
     if validated_path:
-        query_parts.append(f"next_path={validated_path}")
+        # Encode the path so that its own "?" and "&" stay inside this one parameter.
+        query_parts.append(f"next_path={quote(validated_path, safe='/')}")
 
     # Add additional parameters
     if params:

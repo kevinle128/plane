@@ -18,12 +18,14 @@ from django.utils import timezone
 from uuid import uuid4
 
 from plane.bgtasks.cleanup_task import (
+    DEVICE_AUTHORIZATION_RETENTION,
     delete_api_logs,
     delete_email_notification_logs,
+    delete_expired_device_authorizations,
     delete_webhook_logs,
     process_cleanup_task,
 )
-from plane.db.models import APIActivityLog, EmailNotificationLog, WebhookLog
+from plane.db.models import APIActivityLog, APIToken, DeviceAuthorization, EmailNotificationLog, WebhookLog
 from plane.tests.factories import UserFactory, WorkspaceFactory
 
 
@@ -124,6 +126,49 @@ class TestDeleteEmailLogs:
         delete_email_notification_logs()
 
         assert EmailNotificationLog.all_objects.filter(pk=recent.pk).exists()
+
+
+def _make_device_authorization(user_code, expires_at, **extra):
+    return DeviceAuthorization.objects.create(
+        device_code_hash=uuid4().hex, user_code=user_code, expires_at=expires_at, **extra
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.django_db
+class TestDeleteExpiredDeviceAuthorizations:
+    def test_grants_expired_past_the_retention_are_hard_deleted(self):
+        expired = _make_device_authorization(
+            "BCDF-GHJK", timezone.now() - DEVICE_AUTHORIZATION_RETENTION - timedelta(hours=1)
+        )
+
+        delete_expired_device_authorizations()
+
+        assert not DeviceAuthorization.all_objects.filter(pk=expired.pk).exists()
+
+    def test_recent_grants_are_retained(self):
+        pending = _make_device_authorization("BCDF-GHJL", timezone.now() + timedelta(minutes=10))
+        just_expired = _make_device_authorization("BCDF-GHJM", timezone.now() - timedelta(minutes=1))
+
+        delete_expired_device_authorizations()
+
+        assert DeviceAuthorization.all_objects.filter(pk__in=[pending.pk, just_expired.pk]).count() == 2
+
+    def test_the_issued_api_token_is_kept(self):
+        user = UserFactory()
+        token = APIToken.objects.create(user=user, label="Paseo (device)")
+        _make_device_authorization(
+            "BCDF-GHJN",
+            timezone.now() - DEVICE_AUTHORIZATION_RETENTION - timedelta(hours=1),
+            status="consumed",
+            user=user,
+            api_token=token,
+        )
+
+        delete_expired_device_authorizations()
+
+        assert DeviceAuthorization.all_objects.count() == 0
+        assert APIToken.objects.filter(pk=token.pk).exists()
 
 
 @pytest.mark.unit

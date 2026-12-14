@@ -39,6 +39,8 @@ RESTRICTED_WORKSPACE_SLUGS = [
     "config",
     "live",
     "admin",
+    "device",
+    "mcp",
     "m",
     "import",
     "importers",

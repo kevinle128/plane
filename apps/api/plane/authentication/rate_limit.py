@@ -112,3 +112,49 @@ class EmailVerificationThrottle(UserRateThrottle):
             )
         except AuthenticationException as e:
             return Response(e.get_error_dict(), status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+
+class DeviceStartThrottle(SimpleRateThrottle):
+    """Per client IP limit for starting a device sign-in grant."""
+
+    rate = "10/minute"
+    scope = "device_start"
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {"scope": self.scope, "ident": self.get_ident(request)}
+
+
+class DevicePollThrottle(SimpleRateThrottle):
+    """Per client IP limit for device token polls.
+
+    A client polls every 5 seconds (12 a minute), so several devices behind one
+    IP still fit. The grant itself answers slow_down to a client that polls too
+    fast.
+    """
+
+    rate = "60/minute"
+    scope = "device_poll"
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {"scope": self.scope, "ident": self.get_ident(request)}
+
+
+class DeviceUserThrottle(UserRateThrottle):
+    """Per user limit for the device page lookup and confirm."""
+
+    rate = "30/minute"
+    scope = "device_user"
+
+
+class DeviceRevokeThrottle(SimpleRateThrottle):
+    """Per client IP limit for self-revocation.
+
+    Sign-out must still work when the key has used its normal API budget, so
+    revoke has a budget of its own instead of the shared per-key one.
+    """
+
+    rate = "30/minute"
+    scope = "device_revoke"
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {"scope": self.scope, "ident": self.get_ident(request)}
