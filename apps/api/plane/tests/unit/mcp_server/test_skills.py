@@ -45,15 +45,27 @@ class TestSkillFiles:
 
         assert "new-plane-task" in text and "ship-plane-task" in text
         assert "get_skill" in text
+        assert "list_plane_modules" in text
+
+    def test_new_task_skill_covers_the_module_steps(self):
+        text = skills.SKILLS["new-plane-task"].text
+
+        assert "list_plane_modules" in text and "module_id" in text
 
 
 @pytest.mark.unit
 class TestServerSurface:
-    def test_tools_list_has_exactly_the_four_tools(self):
+    def test_tools_list_has_exactly_the_five_tools(self):
         async def check(client):
             return {tool.name for tool in (await client.list_tools()).tools}
 
-        assert run_with_client(check) == {"search_plane_tasks", "get_plane_task", "create_plane_task", "get_skill"}
+        assert run_with_client(check) == {
+            "search_plane_tasks",
+            "get_plane_task",
+            "list_plane_modules",
+            "create_plane_task",
+            "get_skill",
+        }
 
     def test_server_instructions_name_both_skills(self):
         async def check(client):

@@ -65,7 +65,7 @@ SKILLS_BY_URI: dict[str, Skill] = {skill.uri: skill for skill in SKILLS.values()
 
 def instructions() -> str:
     lines = [
-        "Plane MCP. Tools: search_plane_tasks, get_plane_task, create_plane_task, get_skill.",
+        "Plane MCP. Tools: search_plane_tasks, get_plane_task, list_plane_modules, create_plane_task, get_skill.",
         "Skills (load one with the Skills extension, or call get_skill(name) and follow the text):",
         *(f"- {skill.name}: {skill.description}" for skill in SKILLS.values()),
     ]
