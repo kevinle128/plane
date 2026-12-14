@@ -255,6 +255,25 @@ class TestAddRepository:
         assert ProjectRepositoryBinding.objects.filter(project=project).count() == 1
 
     @pytest.mark.django_db
+    def test_project_deleted_during_add_returns_404_and_saves_nothing(
+        self, session_client, workspace, project, repos, mock_celery, monkeypatch
+    ):
+        real_resolve = git_connection.resolve_binding_request
+
+        def resolve_then_delete(*args, **kwargs):
+            fields = real_resolve(*args, **kwargs)
+            # The project is soft-deleted after the first lookup and before the insert.
+            Project.all_objects.filter(pk=project.pk).update(deleted_at=timezone.now())
+            return fields
+
+        monkeypatch.setattr(git_connection, "resolve_binding_request", resolve_then_delete)
+
+        response = add(session_client, workspace, project, repos[0])
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+        assert not ProjectRepositoryBinding.objects.filter(project_id=project.id).exists()
+
+    @pytest.mark.django_db
     @pytest.mark.parametrize("default_branch", ["", "bad..branch", "-x"])
     def test_repository_without_a_usable_default_branch_returns_400(
         self, default_branch, session_client, workspace, project, repos, mock_celery

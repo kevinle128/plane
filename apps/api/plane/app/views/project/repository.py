@@ -120,7 +120,13 @@ class ProjectRepositoriesEndpoint(BaseAPIView):
             return Response(error.as_response_body(), status=error.http_status)
         try:
             with transaction.atomic():
-                binding = ProjectRepositoryBinding.objects.create(project=project, **fields)
+                # Lock the project row so a concurrent soft delete waits for this add (and its cleanup
+                # then sees the new binding); recheck it because a delete may have committed meanwhile.
+                if Project.objects.select_for_update().filter(pk=project.pk).only("id").first() is None:
+                    return Response({"error": "Project not found"}, status=status.HTTP_404_NOT_FOUND)
+                created = ProjectRepositoryBinding.objects.create(project=project, **fields)
+                binding = _project_bindings(slug, project_id).get(pk=created.pk)
+                item = _binding_items(request.user, workspace, project_id, [binding])[0]
         except IntegrityError as error:
             # Only the per-project unique rule means "a concurrent add won"; any other violation is a real fault.
             constraint = getattr(getattr(error.__cause__, "diag", None), "constraint_name", None)
@@ -130,8 +136,6 @@ class ProjectRepositoriesEndpoint(BaseAPIView):
                 {"error": "repository_already_in_project", "provider": fields["provider"]},
                 status=status.HTTP_409_CONFLICT,
             )
-        binding = _project_bindings(slug, project_id).get(pk=binding.pk)
-        item = _binding_items(request.user, workspace, project_id, [binding])[0]
         return Response(item, status=status.HTTP_201_CREATED)
 
 
