@@ -49,6 +49,22 @@ services:
       - plane-db
       - plane-redis
 
+  mcp:
+    container_name: mcp
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile.api
+      args:
+        DOCKER_BUILDKIT: 1
+    restart: always
+    command: ./bin/docker-entrypoint-mcp.sh
+    env_file:
+      - ./apps/api/.env
+    environment:
+      PLANE_MCP_API_URL: http://api:8000
+    depends_on:
+      - api
+
   worker:
     container_name: bgworker
     build:
@@ -167,6 +183,7 @@ services:
     depends_on:
       - web
       - api
+      - mcp
       - space
       - admin
 

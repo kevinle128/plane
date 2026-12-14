@@ -10,6 +10,7 @@ resources:
   - minio.yaml
   - migrator.yaml
   - api.yaml
+  - mcp.yaml
   - worker.yaml
   - beat.yaml
   - web.yaml

@@ -10,6 +10,7 @@ Build `kubectl kustomize deploy/k8s` to check it offline.
 | `rabbitmq` (StatefulSet) | 5672 | `rabbitmq` | 1 Gi |
 | `plane-minio` (StatefulSet) | 9000 | `plane-minio` | 20 Gi |
 | `api`, `worker`, `beat` (image `plane-api`) | 8000 (api) | `api` | none |
+| `mcp` (image `plane-api`, Plane MCP server, public path `/mcp`) | 8001 | `mcp` | none |
 | `web`, `admin`, `space`, `live` | 3000 | same names | none |
 | `proxy` (Caddy, plain HTTP) | 80, host port on `100.88.18.71` | none | none |
 | `postgres-backup` (CronJob 03:00 Asia/Ho_Chi_Minh) | none | none | `plane-backups` 5 Gi, newest 7 dumps |
