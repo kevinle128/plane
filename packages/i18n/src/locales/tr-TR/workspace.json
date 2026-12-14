@@ -385,5 +385,36 @@
       "title": "Henüz çalışma alanı yok",
       "description": "Bu kurulumda oluşturulan çalışma alanları burada görünür."
     }
+  },
+  "workspace_join": {
+    "description": "Request access to a workspace on this instance. A workspace admin approves your request.",
+    "menu_item": "Join workspace",
+    "create_new_workspace": "Create new workspace",
+    "state": {
+      "joined": "Joined",
+      "rejected": "Rejected"
+    },
+    "request_to_join": "Request to join",
+    "request_again": "Request again",
+    "dialog": {
+      "title": "Request to join",
+      "message_label": "Message (optional)",
+      "message_hint": "Workspace admins see this message with your request.",
+      "send": "Send request",
+      "sent": "Request sent. A workspace admin will review it.",
+      "load_error": "Could not load the workspaces. Please try again."
+    },
+    "requests": {
+      "title": "Pending requests",
+      "approve": "Approve",
+      "reject": "Reject",
+      "no_message": "No message",
+      "approved": "Request approved.",
+      "rejected": "Request rejected."
+    },
+    "notification": {
+      "requested_to_join": "requested to join",
+      "join_request": "Join request"
+    }
   }
 }

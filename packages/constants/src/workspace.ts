@@ -14,6 +14,7 @@ export const RESTRICTED_URLS: string[] = [
   "accounts",
   "api",
   "create-workspace",
+  "join-workspace",
   "god-mode",
   "installations",
   "invitations",

@@ -7,6 +7,7 @@ RESTRICTED_WORKSPACE_SLUGS = [
     "accounts",
     "api",
     "create-workspace",
+    "join-workspace",
     "god-mode",
     "installations",
     "invitations",

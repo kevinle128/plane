@@ -70,6 +70,13 @@ from .workspace.invite import (
     WorkspaceJoinEndpoint,
     UserWorkspaceInvitationsViewSet,
 )
+from .workspace.join_request import (
+    UserWorkspaceDiscoverEndpoint,
+    UserWorkspaceJoinRequestEndpoint,
+    WorkspaceJoinRequestEndpoint,
+    WorkspaceJoinRequestApproveEndpoint,
+    WorkspaceJoinRequestRejectEndpoint,
+)
 from .workspace.label import WorkspaceLabelsEndpoint
 from .workspace.state import WorkspaceStatesEndpoint
 from .workspace.user import (

@@ -27,9 +27,17 @@ export type TNotificationIssueLite = {
   state_group: string | undefined;
 };
 
+export type TNotificationJoinRequest = {
+  id: string;
+  message: string;
+  workspace_slug: string;
+};
+
+// an issue notification carries `issue` and `issue_activity`; a workspace join request carries `join_request`
 export type TNotificationData = {
-  issue: TNotificationIssueLite | undefined;
-  issue_activity: {
+  join_request?: TNotificationJoinRequest;
+  issue?: TNotificationIssueLite;
+  issue_activity?: {
     id: string | undefined;
     actor: string | undefined;
     field: string | undefined;
@@ -59,7 +67,7 @@ export type TNotification = {
   is_inbox_issue: boolean | undefined;
   is_mentioned_notification: boolean | undefined;
   workspace: string | undefined;
-  project: string | undefined;
+  project: string | null | undefined;
   created_at: string | undefined;
   updated_at: string | undefined;
   created_by: string | undefined;

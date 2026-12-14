@@ -30,7 +30,7 @@ export interface IUserProfileStore {
   // actions
   fetchUserProfile: () => Promise<TUserProfile | undefined>;
   updateUserProfile: (data: Partial<TUserProfile>) => Promise<TUserProfile | undefined>;
-  finishUserOnboarding: () => Promise<void>;
+  finishUserOnboarding: (lastWorkspaceId?: string) => Promise<void>;
   updateTourCompleted: () => Promise<TUserProfile | undefined>;
   updateUserTheme: (data: Partial<IUserTheme>) => Promise<TUserProfile | undefined>;
 }
@@ -160,7 +160,7 @@ export class ProfileStore implements IUserProfileStore {
    * @description finishes the user onboarding
    * @returns { void }
    */
-  finishUserOnboarding = async (): Promise<void> => {
+  finishUserOnboarding = async (lastWorkspaceId?: string): Promise<void> => {
     try {
       const firstWorkspace = Object.values(this.store.workspaceRoot.workspaces ?? {})?.[0];
       const dataToUpdate: Partial<TUserProfile> = {
@@ -170,7 +170,7 @@ export class ProfileStore implements IUserProfileStore {
           workspace_create: true,
           workspace_invite: true,
         },
-        last_workspace_id: firstWorkspace?.id,
+        last_workspace_id: lastWorkspaceId ?? firstWorkspace?.id,
       };
 
       // update user onboarding steps
