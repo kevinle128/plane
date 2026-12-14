@@ -1,0 +1,68 @@
+# Plane MCP server for the Paseo plugin. It runs from the plane-api image, holds no database
+# connection and reaches Plane only through the API Service with the key of the caller.
+# Caddy routes /mcp here (apps/proxy/Caddyfile.ce).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp
+  labels:
+    app: mcp
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mcp
+  template:
+    metadata:
+      labels:
+        app: mcp
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: mcp
+          image: ghcr.io/kevinle128/plane-api
+          command: [./bin/docker-entrypoint-mcp.sh]
+          ports:
+            - name: http
+              containerPort: 8001
+          envFrom:
+            - configMapRef: { name: plane-config }
+          env:
+            - { name: PLANE_MCP_API_URL, value: "http://api:8000" }
+            # Host headers the MCP accepts: the tailscale serve address (with and without the
+            # port) and the local names used by probes and port-forwards.
+            - { name: PLANE_MCP_ALLOWED_HOSTS, value: "vtc.taildae6a9.ts.net:8131,vtc.taildae6a9.ts.net,localhost:*,127.0.0.1:*" }
+          startupProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp
+spec:
+  selector:
+    app: mcp
+  ports:
+    - name: http
+      port: 8001
+      targetPort: http
