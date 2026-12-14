@@ -46,6 +46,7 @@ export const AgentMemoryPage = observer(function AgentMemoryPage({ workspaceSlug
   const [baseUrl, setBaseUrl] = useState("");
   const [adminKey, setAdminKey] = useState("");
   const [teamId, setTeamId] = useState("");
+  const [webhookUrl, setWebhookUrl] = useState("");
   const [teams, setTeams] = useState<TAgentMemoryTeam[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -95,6 +96,7 @@ export const AgentMemoryPage = observer(function AgentMemoryPage({ workspaceSlug
     if (!extension) return;
     setBaseUrl(extension.base_url);
     setTeamId(extension.team_id);
+    setWebhookUrl(extension.webhook_url);
     setTeams(extension.team_id ? [{ team_id: extension.team_id, name: extension.team_name }] : []);
     // Listing teams is an admin action, so a member sees only the saved team.
     if (canEdit && extension.has_admin_key) void loadTeams(extension.base_url, "");
@@ -118,12 +120,14 @@ export const AgentMemoryPage = observer(function AgentMemoryPage({ workspaceSlug
       const saved = await extensionService.saveAgentMemory(workspaceSlug, {
         base_url: baseUrl.trim(),
         team_id: teamId,
+        webhook_url: webhookUrl.trim(),
         ...(adminKey.trim() ? { admin_key: adminKey.trim() } : {}),
       });
       setAdminKey("");
       // The server stores the canonical URL (for example without a trailing slash); the form must show it,
       // or a blank key would no longer match the stored one.
       setBaseUrl(saved.base_url);
+      setWebhookUrl(saved.webhook_url);
       await refresh(saved);
       setToast({ type: "success", title: t("extensions.agent_memory.saved") });
     } catch (failure) {
@@ -288,6 +292,17 @@ export const AgentMemoryPage = observer(function AgentMemoryPage({ workspaceSlug
               {t("extensions.agent_memory.team_hint")}
             </span>
           </div>
+          <InputField
+            size="lg"
+            orientation="vertical"
+            type="url"
+            name="agent-memory-webhook-url"
+            label={t("extensions.agent_memory.webhook_url_label")}
+            hint={t("extensions.agent_memory.webhook_url_hint")}
+            disabled={!canEdit}
+            value={webhookUrl}
+            onChange={(event) => setWebhookUrl(event.target.value)}
+          />
           {formError && (
             <p role="alert" className="text-caption-sm-regular text-danger-primary">
               {formError}

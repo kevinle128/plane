@@ -82,6 +82,7 @@ class AgentMemoryExtensionEndpoint(BaseAPIView):
                 _text_field(request, "base_url"),
                 _text_field(request, "admin_key"),
                 _text_field(request, "team_id"),
+                _text_field(request, "webhook_url"),
             )
         except ExtensionError as error:
             return error_response(error)

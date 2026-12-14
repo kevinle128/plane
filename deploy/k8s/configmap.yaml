@@ -31,6 +31,9 @@ data:
   # Per API key. Agents call the API through the Plane MCP, and one MCP tool call makes several
   # API requests, so the default 60/minute stops a run that creates a module with its tasks.
   API_KEY_RATE_LIMIT: "600/minute"
+  # Agent-Memory runs in the same cluster and cannot reach the public tailnet address, so it posts to the
+  # api Service through cluster DNS.
+  AGENT_MEMORY_WEBHOOK_URL: "http://api.plane.svc.cluster.local:8000/api/v1/integrations/agent-memory/webhook/"
   POSTGRES_HOST: postgres
   POSTGRES_PORT: "5432"
   REDIS_URL: redis://valkey:6379/

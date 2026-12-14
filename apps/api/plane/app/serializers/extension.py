@@ -14,6 +14,7 @@ from rest_framework import serializers
 
 # Module imports
 from plane.db.models import WorkItemAutoStateChange, WorkItemSession, WorkspaceExtension
+from plane.extensions.agent_memory_settings import webhook_url
 
 SECRET_FIELDS = ("admin_key", "webhook_secret")
 
@@ -23,6 +24,7 @@ class ExtensionSerializer(serializers.ModelSerializer):
     team_name = serializers.SerializerMethodField()
     has_admin_key = serializers.SerializerMethodField()
     enabled_by = serializers.SerializerMethodField()
+    webhook_url = serializers.SerializerMethodField()
 
     class Meta:
         model = WorkspaceExtension
@@ -36,6 +38,7 @@ class ExtensionSerializer(serializers.ModelSerializer):
             "enabled_by",
             "enabled_at",
             "last_error",
+            "webhook_url",
         ]
         read_only_fields = fields
 
@@ -44,6 +47,9 @@ class ExtensionSerializer(serializers.ModelSerializer):
 
     def get_team_name(self, instance):
         return (instance.config or {}).get("team_name", "")
+
+    def get_webhook_url(self, instance):
+        return webhook_url(instance)
 
     def get_has_admin_key(self, instance):
         return bool(instance.admin_key)

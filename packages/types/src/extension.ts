@@ -18,6 +18,8 @@ export type TWorkspaceExtension = {
   enabled_by: { id: string; display_name: string; avatar_url: string | null } | null;
   enabled_at: string | null;
   last_error: string;
+  /** The address Agent-Memory posts to: the one saved for the workspace, or the default. */
+  webhook_url: string;
 };
 
 export type TExtensionList = {
@@ -32,6 +34,8 @@ export type TAgentMemorySaveInput = {
   base_url: string;
   admin_key?: string;
   team_id: string;
+  /** Empty or missing: the default address. */
+  webhook_url?: string;
 };
 
 export type TAgentMemoryTeamsInput = Pick<TAgentMemorySaveInput, "base_url" | "admin_key">;

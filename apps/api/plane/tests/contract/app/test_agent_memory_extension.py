@@ -59,10 +59,12 @@ def extension_url(workspace, suffix=""):
     return f"/api/workspaces/{workspace.slug}/extensions/{suffix}"
 
 
-def save(api, workspace, *, team_id="team-1", base_url=BASE_URL, admin_key=SYSTEM_ADMIN_KEY):
+def save(api, workspace, *, team_id="team-1", base_url=BASE_URL, admin_key=SYSTEM_ADMIN_KEY, webhook_url=None):
     body = {"base_url": base_url, "team_id": team_id}
     if admin_key is not None:
         body["admin_key"] = admin_key
+    if webhook_url is not None:
+        body["webhook_url"] = webhook_url
     return api.put(extension_url(workspace, "agent-memory/"), body, format="json")
 
 
@@ -146,6 +148,50 @@ class TestSave:
         assert body["rotate_secret"] is True
         assert fake.last("webhook/register")["headers"]["x-tdai-service-id"] == INSTANCE_ID
         assert fake.last("webhook/register")["headers"]["x-tdai-user-key"] == SYSTEM_ADMIN_KEY
+
+    def test_register_uses_the_configured_webhook_url_and_keeps_the_public_origin(
+        self, admin_client, workspace, fake, settings
+    ):
+        settings.AGENT_MEMORY_WEBHOOK_URL = (
+            "http://api.plane.svc.cluster.local:8000/api/v1/integrations/agent-memory/webhook/"
+        )
+        save(admin_client, workspace)
+
+        body = fake.last("webhook/register")["body"]
+        assert body["url"] == "http://api.plane.svc.cluster.local:8000/api/v1/integrations/agent-memory/webhook/"
+        assert body["plane_host"] == "https://plane.example.test"
+
+    def test_register_uses_the_address_given_on_save_and_returns_it(self, admin_client, workspace, fake):
+        address = "http://plane-api.internal:8000/api/v1/integrations/agent-memory/webhook/"
+        response = save(admin_client, workspace, webhook_url=address)
+
+        assert response.status_code == 200, response.data
+        assert fake.last("webhook/register")["body"]["url"] == address
+        assert response.data["webhook_url"] == address
+
+    def test_resave_with_a_new_address_registers_it(self, admin_client, workspace, fake):
+        save(admin_client, workspace)
+        address = "http://plane-api.internal:8000/api/v1/integrations/agent-memory/webhook/"
+        response = save(admin_client, workspace, webhook_url=address)
+
+        assert response.status_code == 200, response.data
+        assert fake.last("webhook/register")["body"]["url"] == address
+
+    def test_default_address_is_returned_and_not_stored(self, admin_client, workspace, fake):
+        default = "https://plane.example.test/api/v1/integrations/agent-memory/webhook/"
+        response = save(admin_client, workspace, webhook_url=default)
+
+        assert response.status_code == 200, response.data
+        assert response.data["webhook_url"] == default
+        assert "webhook_url" not in WorkspaceExtension.objects.get(workspace=workspace).config
+
+    @pytest.mark.parametrize("address", ["not a url", "ftp://plane.example.test/hook", "http://" + "a" * 1000])
+    def test_invalid_address_is_refused_without_a_call(self, admin_client, workspace, fake, address):
+        response = save(admin_client, workspace, webhook_url=address)
+
+        assert response.status_code == 400
+        assert response.data["error"] == "agent_memory_webhook_url_invalid"
+        assert fake.count("webhook/register") == 0
 
     def test_key_that_is_not_system_admin_stores_nothing(self, admin_client, workspace, fake):
         response = save(admin_client, workspace, admin_key=MEMBER_KEY)
