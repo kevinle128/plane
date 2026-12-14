@@ -11,6 +11,7 @@ import jwt
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
+from django.db import transaction
 from django.utils import timezone
 
 # Third party modules
@@ -26,10 +27,12 @@ from plane.app.serializers import (
     WorkSpaceMemberSerializer,
 )
 from plane.app.views.base import BaseAPIView
+from plane.bgtasks.deletion_task import soft_delete_related_objects
 from plane.bgtasks.workspace_invitation_task import workspace_invitation
 from plane.db.models import User, Workspace, WorkspaceMember, WorkspaceMemberInvite
 from plane.utils.cache import invalidate_cache, invalidate_cache_directly
 from plane.utils.host import base_host
+from plane.utils.workspace_member import activate_workspace_member, lock_workspace_membership
 from .. import BaseViewSet
 
 
@@ -198,43 +201,51 @@ class WorkspaceJoinEndpoint(BaseAPIView):
 
         # If already responded then return error
         if workspace_invite.responded_at is None:
-            workspace_invite.accepted = request.data.get("accepted", False)
-            workspace_invite.responded_at = timezone.now()
-            workspace_invite.save()
+            # One transaction: a failed membership change must not leave the invitation marked as answered
+            with transaction.atomic():
+                # Lock the invitation and recheck it: a concurrent response may have answered or consumed it
+                workspace_invite = (
+                    WorkspaceMemberInvite.objects.select_for_update().filter(pk=workspace_invite.pk).first()
+                )
+                if workspace_invite is None or workspace_invite.responded_at is not None:
+                    return Response(
+                        {"error": "You have already responded to the invitation request"},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                workspace_invite.accepted = request.data.get("accepted", False)
+                workspace_invite.responded_at = timezone.now()
+                workspace_invite.save()
 
-            if workspace_invite.accepted:
-                # Check if the user created account after invitation
-                user = User.objects.filter(email=workspace_invite.email).first()
+                if workspace_invite.accepted:
+                    # Check if the user created account after invitation
+                    user = User.objects.filter(email=workspace_invite.email).first()
 
-                # If the user is present then create the workspace member
-                if user is not None:
-                    # Check if the user was already a member of workspace then activate the user
-                    workspace_member = WorkspaceMember.objects.filter(
-                        workspace=workspace_invite.workspace, member=user
-                    ).first()
-                    if workspace_member is not None:
-                        workspace_member.is_active = True
-                        workspace_member.role = workspace_invite.role
-                        workspace_member.save()
-                    else:
-                        # Create a Workspace
-                        _ = WorkspaceMember.objects.create(
-                            workspace=workspace_invite.workspace,
-                            member=user,
-                            role=workspace_invite.role,
+                    # If the user is present then create the workspace member
+                    if user is not None:
+                        # Wait for a join request approval of this user that may be creating the member row
+                        lock_workspace_membership(workspace_invite.workspace_id, user.id)
+                        # Create the member, or reactivate a user who was a member before
+                        activate_workspace_member(workspace_invite.workspace, user, workspace_invite.role)
+
+                        # Set the user last_workspace_id to the accepted workspace
+                        user.last_workspace_id = workspace_invite.workspace.id
+                        user.save()
+
+                        # Soft delete the invitation in this transaction, and clean up its related rows only once it
+                        # commits, so the task neither reads the pre-acceptance row nor runs after a rollback
+                        workspace_invite.deleted_at = timezone.now()
+                        workspace_invite.save(update_fields=["deleted_at"])
+                        invite_pk = workspace_invite.pk
+                        transaction.on_commit(
+                            lambda: soft_delete_related_objects.delay(
+                                WorkspaceMemberInvite._meta.app_label, WorkspaceMemberInvite._meta.model_name, invite_pk
+                            )
                         )
 
-                    # Set the user last_workspace_id to the accepted workspace
-                    user.last_workspace_id = workspace_invite.workspace.id
-                    user.save()
-
-                    # Delete the invitation
-                    workspace_invite.delete()
-
-                return Response(
-                    {"message": "Workspace Invitation Accepted"},
-                    status=status.HTTP_200_OK,
-                )
+                    return Response(
+                        {"message": "Workspace Invitation Accepted"},
+                        status=status.HTTP_200_OK,
+                    )
 
             # Workspace invitation rejected
             return Response(

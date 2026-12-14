@@ -18,6 +18,7 @@ import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useWorkspace } from "@/hooks/store/use-workspace";
 // local imports
 import { NotificationContent } from "./content";
+import { NotificationJoinRequestItem } from "./join-request-item";
 import { NotificationOption } from "./options";
 
 type TNotificationItem = {
@@ -36,13 +37,17 @@ export const NotificationItem = observer(function NotificationItem(props: TNotif
   const [isSnoozeStateModalOpen, setIsSnoozeStateModalOpen] = useState(false);
   const [customSnoozeModal, setCustomSnoozeModal] = useState(false);
 
+  // A join request has no work item, so it must be handled before anything below reads the issue activity.
+  if (notification?.entity_name === "workspace_join_request")
+    return <NotificationJoinRequestItem workspaceSlug={workspaceSlug} notificationId={notificationId} />;
+
   // derived values
   const projectId = notification?.project || undefined;
   const issueId = notification?.data?.issue?.id || undefined;
   const isUnread = notification.read_at === null;
   const workspace = getWorkspaceBySlug(workspaceSlug);
 
-  const notificationField = notification?.data?.issue_activity.field || undefined;
+  const notificationField = notification?.data?.issue_activity?.field || undefined;
   const notificationTriggeredBy = notification.triggered_by_details || undefined;
 
   const handleNotificationIssuePeekOverview = async () => {

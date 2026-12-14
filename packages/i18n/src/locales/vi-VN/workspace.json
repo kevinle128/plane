@@ -385,5 +385,36 @@
       "title": "Chưa có không gian làm việc nào",
       "description": "Các không gian làm việc được tạo trên phiên bản này sẽ hiển thị tại đây."
     }
+  },
+  "workspace_join": {
+    "description": "Yêu cầu quyền truy cập vào một không gian làm việc trên phiên bản này. Quản trị viên của không gian làm việc sẽ duyệt yêu cầu của bạn.",
+    "menu_item": "Tham gia không gian làm việc",
+    "create_new_workspace": "Tạo không gian làm việc mới",
+    "state": {
+      "joined": "Đã tham gia",
+      "rejected": "Bị từ chối"
+    },
+    "request_to_join": "Yêu cầu tham gia",
+    "request_again": "Yêu cầu lại",
+    "dialog": {
+      "title": "Yêu cầu tham gia",
+      "message_label": "Lời nhắn (không bắt buộc)",
+      "message_hint": "Quản trị viên của không gian làm việc sẽ thấy lời nhắn này cùng yêu cầu của bạn.",
+      "send": "Gửi yêu cầu",
+      "sent": "Đã gửi yêu cầu. Quản trị viên của không gian làm việc sẽ xem xét.",
+      "load_error": "Không thể tải danh sách không gian làm việc. Vui lòng thử lại."
+    },
+    "requests": {
+      "title": "Yêu cầu đang chờ",
+      "approve": "Duyệt",
+      "reject": "Từ chối",
+      "no_message": "Không có lời nhắn",
+      "approved": "Đã duyệt yêu cầu.",
+      "rejected": "Đã từ chối yêu cầu."
+    },
+    "notification": {
+      "requested_to_join": "đã yêu cầu tham gia",
+      "join_request": "Yêu cầu tham gia"
+    }
   }
 }

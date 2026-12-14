@@ -141,9 +141,9 @@ export class WorkspaceNotificationStore implements IWorkspaceNotificationStore {
           }
         } else {
           if (this.filters.snoozed) {
-            return n.snoozed_till ? true : false;
+            return !!n.snoozed_till;
           } else if (this.filters.archived) {
-            return n.archived_at ? true : false;
+            return !!n.archived_at;
           } else {
             return true;
           }
@@ -165,7 +165,7 @@ export class WorkspaceNotificationStore implements IWorkspaceNotificationStore {
     if (!notification || !workspaceSlug) return {} as TNotificationLite;
     return {
       workspace_slug: workspaceSlug,
-      project_id: notification.project,
+      project_id: notification.project ?? undefined,
       notification_id: notification.id,
       issue_id: notification.data?.issue?.id,
       is_inbox_issue: notification.is_inbox_issue || false,

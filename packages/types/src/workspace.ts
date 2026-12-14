@@ -59,6 +59,32 @@ export interface IWorkspaceMemberInvitation {
   };
 }
 
+export type TWorkspaceJoinState = "joined" | "pending" | "rejected" | "none";
+
+// one row of the list of every workspace on the instance, with the caller's relation to it
+export interface IWorkspaceDiscoverItem {
+  id: string;
+  slug: string;
+  name: string;
+  logo_url: string | null;
+  total_members: number;
+  state: TWorkspaceJoinState;
+}
+
+export interface IWorkspaceJoinRequest {
+  id: string;
+  message: string;
+  created_at: string;
+  user: {
+    id: string;
+    display_name: string;
+    first_name: string;
+    last_name: string;
+    email: string;
+    avatar_url: string | null;
+  };
+}
+
 export interface IWorkspaceBulkInviteFormData {
   emails: { email: string; role: TUserPermissions }[];
 }
@@ -265,4 +291,5 @@ export type TOnboardingStep = EOnboardingSteps;
 export enum ECreateOrJoinWorkspaceViews {
   WORKSPACE_CREATE = "WORKSPACE_CREATE",
   WORKSPACE_JOIN = "WORKSPACE_JOIN",
+  WORKSPACE_DISCOVER = "WORKSPACE_DISCOVER",
 }
