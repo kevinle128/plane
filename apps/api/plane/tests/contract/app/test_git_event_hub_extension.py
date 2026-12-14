@@ -468,7 +468,54 @@ class TestDeliveries:
 
         type(issue).objects.filter(pk=issue.pk).update(created_by=member)
         rows = client.get(hub_url(workspace, "deliveries/")).json()["deliveries"]
-        assert [row["linked_key"] for row in rows] == [f"NT-{issue.sequence_id}"]
+        assert [(row["linked_key"], row["branch"]) for row in rows] == [
+            (f"NT-{issue.sequence_id}", f"fix/NT-{issue.sequence_id}-x")
+        ]
+
+    def test_a_hidden_key_anywhere_in_the_branch_blanks_it(self, api_client, workspace, create_user):
+        from plane.db.models import ProjectMember
+        from plane.tests.agent_git_fixtures import client_for_user, make_workspace_user
+
+        make_board(workspace, create_user, "NT")
+        open_board = make_board(workspace, create_user, "OPEN")
+        bind_repo(open_board.project)
+        issue = make_issue(open_board)
+        register_hub(workspace)
+        branches = [
+            f"feat/OPEN-{issue.sequence_id}-blocks-NT-99",
+            "users/alice/fix/NT-99-secret",
+            "revert-14-NT-99-secret",
+            "fix/nt-99-secret",
+            "feature/no-key",
+        ]
+        for index, branch in enumerate(branches):
+            post_hub(api_client, workspace, hub_event("opened", number=index + 1, branch=branch, minutes=index))
+        member = make_workspace_user(workspace, 15)
+        ProjectMember.objects.create(project=open_board.project, member=member, role=15, is_active=True)
+        client = client_for_user(member)
+
+        rows = client.get(hub_url(workspace, "deliveries/")).json()["deliveries"]
+        assert [row["branch"] for row in rows] == ["feature/no-key", "", "", "", ""]
+        assert rows[-1]["linked_key"] == f"OPEN-{issue.sequence_id}"
+
+    def test_a_branch_of_a_deleted_hidden_project_stays_blank(self, api_client, workspace, create_user):
+        from django.utils import timezone
+
+        from plane.tests.agent_git_fixtures import client_for_user, make_workspace_user
+
+        board = make_board(workspace, create_user, "NT")
+        bind_repo(board.project)
+        issue = make_issue(board)
+        register_hub(workspace)
+        post_hub(api_client, workspace, hub_event("opened", number=1, branch=f"fix/NT-{issue.sequence_id}-x"))
+        post_hub(api_client, workspace, hub_event("pushed", number=2, branch="fix/NT-99-secret", minutes=1))
+        # What deleting the project leaves behind: the row is soft-deleted and the issue link is cleared.
+        type(board.project).all_objects.filter(pk=board.project.pk).update(deleted_at=timezone.now())
+        WorkItemMergeRequest.objects.update(issue=None)
+        client = client_for_user(make_workspace_user(workspace, 15))
+
+        rows = client.get(hub_url(workspace, "deliveries/")).json()["deliveries"]
+        assert [(row["linked_key"], row["branch"]) for row in rows] == [(None, ""), (None, "")]
 
 
 def test_request_log_hides_the_key_and_the_signature(workspace, api_client, mocker):

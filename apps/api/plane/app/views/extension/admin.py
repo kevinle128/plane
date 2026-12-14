@@ -9,6 +9,12 @@ Members read; only workspace admins change anything. The rules live in
 secret, and an error answers ``{"error": <code>}``.
 """
 
+# Python imports
+import re
+
+# Django imports
+from django.db.models import F
+
 # Third party imports
 from rest_framework import status
 from rest_framework.response import Response
@@ -22,7 +28,6 @@ from plane.db.models import WorkItemMergeRequestEvent, WorkspaceExtension
 from plane.extensions import agent_memory_settings as settings_service
 from plane.extensions import git_event_hub_settings as hub_service
 from plane.extensions.common import ExtensionError
-from plane.extensions.merge_requests import branch_key
 
 
 def error_response(error):
@@ -188,14 +193,40 @@ class GitEventHubDeliveriesEndpoint(BaseAPIView):
                 open_ids.add(project_id)
         return open_ids, restricted_ids
 
+    @staticmethod
+    def _visible_branch(mr, branch, linked, visible, user, key_pattern, project_by_identifier):
+        """``(branch, linked)`` as ``user`` may see them: the branch is blanked when it names a hidden task."""
+        open_ids, restricted_ids = visible
+        own_key = None
+        if linked and mr.project_id not in open_ids:
+            if mr.project_id in restricted_ids and mr.issue.created_by_id == user.id:
+                own_key = (mr.project.identifier.upper(), mr.issue.sequence_id)
+            else:
+                return "", False
+        if not linked and mr.project_id is not None and mr.project_id not in open_ids:
+            return "", False
+        for match in key_pattern.finditer(branch or "") if key_pattern else ():
+            identifier, sequence_id = match.group(1).upper(), int(match.group(2))
+            if project_by_identifier[identifier] not in open_ids and (identifier, sequence_id) != own_key:
+                return "", linked
+        return branch, linked
+
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER], level="WORKSPACE")
     def get(self, request, slug):
         visible = self._visible_project_ids(request.user, slug)
-        project_by_identifier = {}
+        key_pattern = project_by_identifier = None
         if visible is not None:
-            project_by_identifier = dict(
-                Project.objects.filter(workspace__slug=slug).values_list("identifier", "id")
-            )
+            # Deleted projects count too: their old branches still carry their keys. An active
+            # project that reuses an identifier comes last and wins.
+            project_by_identifier = {
+                identifier.upper(): project_id
+                for identifier, project_id in Project.all_objects.filter(workspace__slug=slug)
+                .order_by(F("deleted_at").asc(nulls_last=True))
+                .values_list("identifier", "id")
+            }
+            if project_by_identifier:
+                identifiers = "|".join(re.escape(i) for i in sorted(project_by_identifier, key=len, reverse=True))
+                key_pattern = re.compile(rf"(?<![A-Za-z0-9])({identifiers})-(\d+)(?![0-9])", re.IGNORECASE)
         events = (
             WorkItemMergeRequestEvent.objects.filter(workspace__slug=slug)
             .select_related("merge_request", "merge_request__project", "merge_request__issue")
@@ -209,18 +240,9 @@ class GitEventHubDeliveriesEndpoint(BaseAPIView):
             # A member never learns the key of a task they cannot open, neither from
             # ``linked_key`` nor from the branch name that carries it.
             if visible is not None:
-                open_ids, restricted_ids = visible
-                if linked:
-                    linked = mr.project_id in open_ids or (
-                        mr.project_id in restricted_ids and mr.issue.created_by_id == request.user.id
-                    )
-                    if not linked:
-                        branch = ""
-                else:
-                    key = branch_key(mr.branch)
-                    project_id = project_by_identifier.get(key[0]) if key else None
-                    if project_id is not None and project_id not in open_ids:
-                        branch = ""
+                branch, linked = self._visible_branch(
+                    mr, branch, linked, visible, request.user, key_pattern, project_by_identifier
+                )
             deliveries.append(
                 {
                     "id": str(event.id),
