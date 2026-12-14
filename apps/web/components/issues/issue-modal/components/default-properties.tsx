@@ -26,6 +26,7 @@ import { EstimateSelect } from "@/components/dropdowns/estimate/estimate-select"
 import { LabelSelect } from "@/components/dropdowns/label/label-select";
 import { MemberSelect } from "@/components/dropdowns/member/member-select";
 import { ModuleSelect } from "@/components/dropdowns/module/module-select";
+import { RepositorySelect, useProjectRepositories } from "@/components/dropdowns/repository-select";
 import { PrioritySelect } from "@/components/dropdowns/priority/priority-select";
 import { StateSelect } from "@/components/dropdowns/state/state-select";
 import { ParentIssuesListModal } from "@/components/issues/parent-issues-list-modal";
@@ -75,6 +76,7 @@ export const IssueDefaultProperties = observer(function IssueDefaultProperties(p
   const { isMobile } = usePlatformOS();
   const { data: userProfile } = useUserProfile();
   // derived values
+  const repositories = useProjectRepositories(workspaceSlug, isDraft ? null : projectId);
   const projectDetails = getProjectById(projectId);
 
   const { getIndex } = getTabIndex(ETabIndices.ISSUE_FORM, isMobile);
@@ -236,6 +238,24 @@ export const IssueDefaultProperties = observer(function IssueDefaultProperties(p
               placeholder={t("modules")}
               variant="pill-md"
               tabIndex={getIndex("module_ids")}
+            />
+          )}
+        />
+      )}
+      {!!repositories?.length && (
+        <Controller
+          control={control}
+          name="repository_binding"
+          render={({ field: { value, onChange } }) => (
+            <RepositorySelect
+              repositories={repositories}
+              value={value}
+              onChange={(bindingId) => {
+                onChange(bindingId);
+                handleFormChange();
+              }}
+              variant="pill-md"
+              tabIndex={getIndex("repository_binding")}
             />
           )}
         />

@@ -81,11 +81,18 @@ def normalize_remote(remote: str) -> tuple[str, str] | None:
 
 
 class UserRepositoryProjectsEndpoint(BaseAPIView):
-    """List the projects of the caller that contain a git repository."""
+    """List the projects of the caller that contain a git repository.
+
+    With include_binding=true, include the matching binding ID in each project and
+    treat an invalid remote as an empty result.
+    """
 
     def get(self, request):
+        include_binding = request.GET.get("include_binding") == "true"
         normalized = normalize_remote(request.GET.get("remote", ""))
         if normalized is None:
+            if include_binding:
+                return Response([])
             return Response({"error": "invalid_remote"}, status=status.HTTP_400_BAD_REQUEST)
         host, full_name = normalized
 
@@ -133,8 +140,10 @@ class UserRepositoryProjectsEndpoint(BaseAPIView):
                     )
                 ),
             )
-            .values("project_id", "project__identifier", "project__name", "workspace__slug", "full_name", "clone_url")
-            .order_by("workspace__slug", "project__identifier", "project_id")
+            .values(
+                "id", "project_id", "project__identifier", "project__name", "workspace__slug", "full_name", "clone_url"
+            )
+            .order_by("workspace__slug", "project__identifier", "project_id", "created_at", "id")
         )
 
         # A project may bind the same repository more than once; list it once.
@@ -152,6 +161,7 @@ class UserRepositoryProjectsEndpoint(BaseAPIView):
                     "project_id": str(row["project_id"]),
                     "identifier": row["project__identifier"],
                     "name": row["project__name"],
+                    **({"repository_binding": str(row["id"])} if include_binding else {}),
                 },
             )
         return Response(list(projects.values()), status=status.HTTP_200_OK)

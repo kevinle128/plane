@@ -43,6 +43,7 @@ from plane.db.models import (
     ProjectMember,
     EstimatePoint,
 )
+from plane.utils.issue_repository import IssueRepositoryMixin, IssueRepositorySerializer
 from plane.utils.content_validator import (
     validate_html_content,
     validate_binary_data,
@@ -79,7 +80,7 @@ class IssueProjectLiteSerializer(BaseSerializer):
 
 ##TODO: Find a better way to write this serializer
 ## Find a better approach to save manytomany?
-class IssueCreateSerializer(BaseSerializer):
+class IssueCreateSerializer(IssueRepositoryMixin, BaseSerializer):
     # ids
     state_id = serializers.PrimaryKeyRelatedField(
         source="state", queryset=State.all_state_objects.all(), required=False, allow_null=True
@@ -778,6 +779,7 @@ class IssueIntakeSerializer(DynamicBaseSerializer):
 
 
 class IssueSerializer(DynamicBaseSerializer):
+    repository_detail = IssueRepositorySerializer(source="repository_binding", read_only=True)
     # ids
     cycle_id = serializers.PrimaryKeyRelatedField(read_only=True)
     module_ids = serializers.ListField(child=serializers.UUIDField(), required=False)
@@ -808,6 +810,8 @@ class IssueSerializer(DynamicBaseSerializer):
             "parent_id",
             "cycle_id",
             "module_ids",
+            "repository_binding",
+            "repository_detail",
             "label_ids",
             "assignee_ids",
             "sub_issues_count",
@@ -872,6 +876,10 @@ class IssueListDetailSerializer(serializers.Serializer):
             # Computed fields
             "cycle_id": instance.cycle_id,
             "module_ids": self.get_module_ids(instance),
+            "repository_binding": instance.repository_binding_id,
+            "repository_detail": IssueRepositorySerializer(instance.repository_binding).data
+            if instance.repository_binding_id
+            else None,
             "label_ids": self.get_label_ids(instance),
             "assignee_ids": self.get_assignee_ids(instance),
             "sub_issues_count": instance.sub_issues_count,

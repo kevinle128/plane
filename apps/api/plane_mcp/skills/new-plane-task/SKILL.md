@@ -38,10 +38,11 @@ Tools (Plane MCP): `search_plane_tasks`, `list_plane_modules`, `create_plane_tas
    - No vague words ("improve", "handle properly") unless the text says what they mean.
 5. **Duplicate check.** Call `search_plane_tasks` with the chosen `workspace_slug` and `project_id` and a few
    words of the title. If an open task looks the same, show its key and title and ask whether to continue.
-6. **Preview.** Show the full task: project, module (or "no module"), title, type, priority, and the
-   description. Wait for "yes".
-7. **Create.** Call `create_plane_task`, with `module_id` set to the chosen module (leave it out for no
-   module). Tell the user the key and the link. If the result has warnings, tell the user.
+6. **Preview.** Show the project, repository (remove any credentials from the displayed remote), module (or "no module"), title, type, priority, and description.
+   Wait for "yes".
+7. **Create.** Call `create_plane_task` with `repository` set to the output of `git remote get-url origin` from step 1.
+   Set `module_id` to the chosen module if there is one.
+   Tell the user the key, the link, and any warnings.
 
 ## Fields
 

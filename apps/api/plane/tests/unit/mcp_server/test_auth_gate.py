@@ -186,7 +186,7 @@ class TestRemoteCredentialStripping:
             ("https://user:SECRET@github.com/a/b.git", "https://github.com/a/b.git"),
             ("https://token@gitlab.example.com:8443/g/s/r", "https://gitlab.example.com:8443/g/s/r"),
             ("https://github.com/a/b?token=SECRET#x", "https://github.com/a/b"),
-            ("git@github.com:a/b.git", "git@github.com:a/b.git"),
+            ("git@github.com:a/b.git", "github.com:a/b.git"),
             ("github.com/a/b", "github.com/a/b"),
         ],
     )

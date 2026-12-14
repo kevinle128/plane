@@ -4,6 +4,7 @@
  * See the LICENSE file for details.
  */
 
+import { GitBranchOutline } from "@makeplane/propel/icons";
 import { observer } from "mobx-react";
 // plane imports
 import {
@@ -22,6 +23,7 @@ import { calculateTimeAgo, cn, renderFormattedDate } from "@plane/utils";
 // components
 import { SidebarPropertyListItem } from "@/components/common/layout/sidebar/property-list-item";
 import { EstimateSelect } from "@/components/dropdowns/estimate/estimate-select";
+import { RepositorySelect, useProjectRepositories } from "@/components/dropdowns/repository-select";
 import { IssueParentSelectRoot } from "@/components/issues/parent-select-root";
 // hooks
 import { useProjectEstimates } from "@/hooks/store/estimates";
@@ -63,6 +65,7 @@ export const IssueDetailSidebarSections = observer(function IssueDetailSidebarSe
   const {
     issue: { getIssueById },
   } = useIssueDetail();
+  const repositories = useProjectRepositories(workspaceSlug, projectId);
   const { getUserDetails } = useMember();
   // derived values
   const issue = getIssueById(issueId);
@@ -71,7 +74,8 @@ export const IssueDetailSidebarSections = observer(function IssueDetailSidebarSe
   const projectDetails = getProjectById(issue.project_id);
   const createdByDetails = getUserDetails(issue.created_by);
   const createdByName = createdByDetails?.display_name?.includes("-intake") ? "Plane" : createdByDetails?.display_name;
-  const hasProjectStructureProperties = !!projectDetails?.cycle_view || !!projectDetails?.module_view;
+  const hasProjectStructureProperties =
+    !!projectDetails?.cycle_view || !!projectDetails?.module_view || !!repositories?.length;
 
   const auditRows = [
     createdByName ? { key: "created_by", icon: UserOutline, text: `${t("common.created_by")} ${createdByName}` } : null,
@@ -171,6 +175,19 @@ export const IssueDetailSidebarSections = observer(function IssueDetailSidebarSe
                     issueId={issueId}
                     issueOperations={issueOperations}
                     disabled={disabled}
+                  />
+                </SidebarPropertyListItem>
+              )}
+              {!!repositories?.length && (
+                <SidebarPropertyListItem icon={GitBranchOutline} label={t("common.repository")}>
+                  <RepositorySelect
+                    repositories={repositories}
+                    value={issue.repository_binding}
+                    onChange={(bindingId) =>
+                      issueOperations.update(workspaceSlug, projectId, issueId, { repository_binding: bindingId })
+                    }
+                    disabled={disabled}
+                    variant="select-ghost-md"
                   />
                 </SidebarPropertyListItem>
               )}

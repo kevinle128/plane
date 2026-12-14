@@ -9,6 +9,7 @@ from django.db.models import Q, UUIDField, Value, QuerySet, OuterRef, Subquery
 from django.db.models.functions import Coalesce
 
 # Module imports
+from plane.utils.issue_repository import repository_detail_expression
 from plane.db.models import (
     Cycle,
     Issue,
@@ -127,6 +128,7 @@ def issue_on_results(
         "is_draft",
         "archived_at",
         "state__group",
+        "repository_binding",
     ]
 
     if group_by in FIELD_MAPPER:
@@ -138,7 +140,7 @@ def issue_on_results(
         original_list.append(sub_group_by)
 
     required_fields.extend(original_list)
-    return list(issues.values(*required_fields))
+    return list(issues.values(*required_fields, repository_detail=repository_detail_expression()))
 
 
 def issue_group_values(
