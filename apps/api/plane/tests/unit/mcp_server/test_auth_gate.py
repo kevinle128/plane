@@ -7,6 +7,7 @@ import time
 
 import httpx
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from plane_mcp import auth, config, server
 
@@ -202,3 +203,29 @@ class TestRemoteCredentialStripping:
     )
     def test_strip_remote_credentials(self, remote, expected):
         assert server.strip_remote_credentials(remote) == expected
+
+    @pytest.mark.parametrize(
+        "remote, expected",
+        [
+            ("http::https://user:SECRET@github.com/a/b.git", "https://github.com/a/b.git"),
+            ("git::https://user:SECRET@github.com/a/b.git", "https://github.com/a/b.git"),
+            ("ssh::user:SECRET@github.com:a/b.git", "github.com:a/b.git"),
+        ],
+    )
+    def test_strip_remote_helper_credentials(self, remote, expected):
+        assert server.strip_remote_credentials(remote) == expected
+
+    @pytest.mark.parametrize(
+        "remote",
+        [
+            "origin\thttps://user:SECRET@github.com/a/b.git (fetch)",
+            "origin https://user:SECRET@github.com/a/b.git",
+            "///user:SECRET@github.com/a/b.git",
+            "https:///user:SECRET@github.com/a/b.git",
+            "https:/user:SECRET@github.com/a/b.git",
+            "/user:SECRET@github.com/a/b.git",
+        ],
+    )
+    def test_reject_unparseable_remote(self, remote):
+        with pytest.raises(ToolError):
+            server.strip_remote_credentials(remote)

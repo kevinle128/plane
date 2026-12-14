@@ -46,15 +46,27 @@ def strip_remote_credentials(remote: str) -> str:
     """Drop the user and password of a URL remote, so a token in it never reaches Plane or its logs."""
     # Query and fragment are not part of a repository locator, and may hold a token.
     remote = re.split(r"[?#]", remote.strip(), maxsplit=1)[0]
+    # Git remote helpers take "<transport>::<address>"; only the address locates the repository.
+    remote = re.sub(r"^[a-zA-Z][a-zA-Z0-9+.-]*::", "", remote)
+    # A remote with inner whitespace (a "git remote -v" line, for example) cannot be parsed safely.
+    if any(char.isspace() for char in remote):
+        raise ToolError("The repository remote is not valid.")
     if not re.match(r"^(?:[a-zA-Z][a-zA-Z0-9+.-]*:)?//", remote):
         # Schemeless remote: the user info ends at the last "@" before the first "/".
-        return re.sub(r"^[^/\s]+@", "", remote)
+        stripped = re.sub(r"^[^/]+@", "", remote)
+        # An "@" left after a "/" may still hold user info that cannot be told apart from the path.
+        if stripped.startswith("/") or "@" in stripped:
+            raise ToolError("The repository remote is not valid.")
+        return stripped
     try:
         parts = urlsplit(remote)
         host = parts.hostname or ""
         netloc = f"{host}:{parts.port}" if parts.port else host
     except ValueError:
         raise ToolError("The repository remote is not valid.") from None
+    # Without a host (as in "https:///user:SECRET@host/r"), the user info would stay in the path.
+    if not host or "@" in parts.path:
+        raise ToolError("The repository remote is not valid.")
     # Query and fragment are not part of a repository locator.
     return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
 
