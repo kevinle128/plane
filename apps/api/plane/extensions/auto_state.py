@@ -134,19 +134,23 @@ def on_session_bound(workspace, issue, session):
 
 
 def on_merge_requests_settled(workspace, issue):
-    """Move ``issue`` to Done when every linked merge request is merged or closed.
+    """Move ``issue`` to Done when every linked merge request is merged or closed and one is merged.
 
-    Call with the issue row locked. A task that is already completed or
+    Call with the issue row locked. Closed requests alone never move the task: work
+    that was abandoned is not done. A task that is already completed or
     cancelled is never moved, so a new merge request on a Done task leaves it Done.
     """
     if issue.archived_at is not None or issue.project.archived_at is not None:
         return None
     if not switch_is_on(workspace):
         return None
-    if issue.state.group in (StateGroup.COMPLETED.value, StateGroup.CANCELLED.value):
+    if issue.state is not None and issue.state.group in (StateGroup.COMPLETED.value, StateGroup.CANCELLED.value):
         return None
     requests = WorkItemMergeRequest.objects.filter(workspace=workspace, issue=issue)
-    if not requests.exists() or requests.filter(state=MergeRequestState.OPEN).exists():
+    if (
+        not requests.filter(state=MergeRequestState.MERGED).exists()
+        or requests.filter(state=MergeRequestState.OPEN).exists()
+    ):
         return None
     target = target_state(issue.project_id, StateGroup.COMPLETED.value)
     if target is None:

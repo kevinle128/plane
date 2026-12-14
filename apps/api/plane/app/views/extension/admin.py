@@ -17,7 +17,7 @@ from rest_framework.response import Response
 from plane.app.permissions import ROLE, allow_permission
 from plane.app.serializers.extension import ExtensionSerializer, serialize_extension
 from plane.app.views.base import BaseAPIView
-from plane.db.models import Workspace, WorkspaceAutomationSetting
+from plane.db.models import ProjectMember, Workspace, WorkspaceAutomationSetting, WorkspaceMember
 from plane.db.models import WorkItemMergeRequestEvent, WorkspaceExtension
 from plane.extensions import agent_memory_settings as settings_service
 from plane.extensions import git_event_hub_settings as hub_service
@@ -165,8 +165,22 @@ class GitEventHubDeliveriesEndpoint(BaseAPIView):
 
     LIMIT = 20
 
+    @staticmethod
+    def _visible_project_ids(user, slug):
+        """Projects whose task keys ``user`` may see: all for an admin, else the active memberships."""
+        if WorkspaceMember.objects.filter(
+            workspace__slug=slug, member=user, is_active=True, role=ROLE.ADMIN.value
+        ).exists():
+            return None
+        return set(
+            ProjectMember.objects.filter(
+                workspace__slug=slug, member=user, is_active=True, project__deleted_at__isnull=True
+            ).values_list("project_id", flat=True)
+        )
+
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER], level="WORKSPACE")
     def get(self, request, slug):
+        visible = self._visible_project_ids(request.user, slug)
         events = (
             WorkItemMergeRequestEvent.objects.filter(workspace__slug=slug)
             .select_related("merge_request", "merge_request__project", "merge_request__issue")
@@ -176,6 +190,9 @@ class GitEventHubDeliveriesEndpoint(BaseAPIView):
         for event in events:
             mr = event.merge_request
             linked = mr.issue is not None and mr.project is not None
+            # A member never learns the key of a task in a project they cannot open.
+            if linked and visible is not None and mr.project_id not in visible:
+                linked = False
             deliveries.append(
                 {
                     "id": str(event.id),

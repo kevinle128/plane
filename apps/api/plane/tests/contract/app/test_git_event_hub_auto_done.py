@@ -109,7 +109,34 @@ def test_a_new_request_on_a_done_task_leaves_it_done(api_client, workspace, issu
     assert state_of(issue) == "Done" and WorkItemAutoStateChange.objects.count() == 1
 
 
+def test_only_closed_requests_leave_the_task_alone(api_client, workspace, issue, mock_celery):
+    send(api_client, workspace, issue, "opened", 1)
+    send(api_client, workspace, issue, "closed", 1, minutes=1)
+
+    assert state_of(issue) == "In Progress" and not WorkItemAutoStateChange.objects.exists()
+
+
+def test_a_task_without_a_state_moves_to_done(api_client, workspace, issue, mock_celery):
+    Issue.objects.filter(pk=issue.pk).update(state=None)
+
+    send(api_client, workspace, issue, "merged", 1)
+
+    assert state_of(issue) == "Done"
+
+
+def test_a_merged_request_that_links_late_moves_the_task_to_done(api_client, workspace, issue, mock_celery):
+    response = post_hub(api_client, workspace, hub_event("merged", number=1, branch=None))
+    assert response.status_code == 200, response.content
+    assert Issue.objects.get(pk=issue.pk).state.name == "In Progress"
+
+    send(api_client, workspace, issue, "ci.finished", 1, minutes=1)
+
+    assert state_of(issue) == "Done"
+
+
 def test_a_reopened_request_on_a_done_task_leaves_it_done(api_client, workspace, issue, mock_celery):
+    send(api_client, workspace, issue, "opened", 1)
+    send(api_client, workspace, issue, "merged", 2)
     send(api_client, workspace, issue, "closed", 1, minutes=1)
     assert state_of(issue) == "Done"
     data = {"title": "t", "url": "https://x/1", "draft": False, "reopened": True}

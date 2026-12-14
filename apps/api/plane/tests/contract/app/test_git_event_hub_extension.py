@@ -415,6 +415,25 @@ class TestDeliveries:
 
         assert len(member_client.get(hub_url(workspace, "deliveries/")).json()["deliveries"]) == 1
 
+    def test_a_member_sees_the_task_key_only_in_projects_they_belong_to(self, api_client, workspace, create_user):
+        from plane.db.models import ProjectMember
+        from plane.tests.agent_git_fixtures import client_for_user, make_workspace_user
+
+        board = make_board(workspace, create_user, "NT")
+        bind_repo(board.project)
+        issue = make_issue(board)
+        register_hub(workspace)
+        post_hub(api_client, workspace, hub_event("opened", number=1, branch=f"fix/NT-{issue.sequence_id}-x"))
+        member = make_workspace_user(workspace, 15)
+        client = client_for_user(member)
+
+        rows = client.get(hub_url(workspace, "deliveries/")).json()["deliveries"]
+        assert [row["linked_key"] for row in rows] == [None]
+
+        ProjectMember.objects.create(project=board.project, member=member, role=15, is_active=True)
+        rows = client.get(hub_url(workspace, "deliveries/")).json()["deliveries"]
+        assert [row["linked_key"] for row in rows] == [f"NT-{issue.sequence_id}"]
+
 
 def test_request_log_hides_the_key_and_the_signature(workspace, api_client, mocker):
     from plane.middleware.logger import BODYLESS_PATH_PATTERNS, APITokenLogMiddleware

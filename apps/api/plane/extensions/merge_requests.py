@@ -22,12 +22,14 @@ from plane.db.models import (
     WorkItemMergeRequestEvent,
 )
 
-# Key of a task in a branch: ``fix/NT-42-bonus``, ``NT-42`` or ``feat/NT-42``.
-BRANCH_KEY = re.compile(r"^(?:[\w.-]+/)?([A-Z][A-Z0-9]{0,11})-(\d+)(?:\b|-)")
+# Key of a task in a branch: ``fix/NT-42-bonus``, ``NT-42``, ``feat/NT-42_x`` or the Agent branch
+# ``agent/NT/NT-42-a1b2c3`` (at most two prefix segments).
+BRANCH_KEY = re.compile(r"^(?:[\w.-]+/){0,2}([A-Z][A-Z0-9]{0,11})-(\d+)(?=$|[-_./])")
 # One run of a pipeline or workflow decides the result of the request. A single job or status does not.
 RUN_SCOPES = ("pipeline", "workflow")
 ACTOR_FIELDS = {"merged": "mergedBy", "closed": "closedBy", "comment": "commenter"}
 MAX_TITLE_LENGTH = 512
+MAX_URL_LENGTH = 2048
 
 
 def branch_key(branch):
@@ -81,7 +83,7 @@ def _apply_state(mr, event):
     before = mr.state
     if event.kind == "opened":
         mr.title = str(data.get("title") or mr.title)[:MAX_TITLE_LENGTH]
-        mr.url = str(data.get("url") or mr.url)
+        mr.url = str(data.get("url") or mr.url)[:MAX_URL_LENGTH]
         mr.draft = bool(data.get("draft"))
         if mr.opened_at is None or event.occurred_at < mr.opened_at:
             mr.opened_at = event.occurred_at
@@ -94,12 +96,12 @@ def _apply_state(mr, event):
     elif event.kind == "ci.finished":
         if data.get("scope") in RUN_SCOPES and _newer(event.occurred_at, mr.pipeline_at):
             mr.pipeline_status = str(data.get("status") or "")[:16]
-            mr.pipeline_url = str(data.get("url") or "")
+            mr.pipeline_url = str(data.get("url") or "")[:MAX_URL_LENGTH]
             mr.pipeline_at = event.occurred_at
     elif event.kind == "merged":
         mr.state = MergeRequestState.MERGED
         mr.merged_at = event.occurred_at
-        mr.url = str(data.get("url") or mr.url)
+        mr.url = str(data.get("url") or mr.url)[:MAX_URL_LENGTH]
     elif event.kind == "closed":
         if mr.state == MergeRequestState.OPEN:
             mr.state = MergeRequestState.CLOSED

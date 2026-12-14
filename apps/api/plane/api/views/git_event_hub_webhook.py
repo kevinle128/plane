@@ -22,6 +22,7 @@ from rest_framework.views import APIView
 from plane.db.models import (
     ExtensionWebhookDelivery,
     Issue,
+    MergeRequestState,
     WorkspaceExtension,
     WorkspaceExtensionKind,
     WorkspaceExtensionStatus,
@@ -119,7 +120,12 @@ class GitEventHubWebhookEndpoint(APIView):
                 return _reply(status.HTTP_200_OK, {"status": "duplicate"})
 
             result = merge_requests.apply(row.workspace, event)
-            if result.settled and result.merge_request.issue_id:
+            # A request that links only now may have been merged or closed before: check it too.
+            linked_settled = result.linked_now and result.merge_request.state in (
+                MergeRequestState.MERGED,
+                MergeRequestState.CLOSED,
+            )
+            if (result.settled or linked_settled) and result.merge_request.issue_id:
                 issue = (
                     Issue.objects.select_for_update(of=("self",))
                     .select_related("project", "state")

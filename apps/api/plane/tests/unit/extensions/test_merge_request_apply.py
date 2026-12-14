@@ -189,6 +189,15 @@ class TestState:
 
         assert mr.state == "closed"
 
+    def test_long_urls_are_cut_to_the_column_size(self, workspace):
+        long_url = "https://gitlab.example.test/" + "x" * 3000
+        run(workspace, "opened", data={"title": "t", "url": long_url, "draft": False})
+        run(workspace, "ci.finished", minutes=1, data={"scope": "pipeline", "status": "passed", "url": long_url})
+        mr = run(workspace, "merged", minutes=2, data={"url": long_url}).merge_request
+
+        mr.refresh_from_db()
+        assert len(mr.url) == 2048 and len(mr.pipeline_url) == 2048
+
     def test_conflict_sets_the_flag(self, workspace):
         mr = run(workspace, "conflict").merge_request
 
