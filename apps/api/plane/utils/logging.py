@@ -2,8 +2,38 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
+import logging
 import logging.handlers as handlers
 import time
+
+# Paths whose query string carries a login ticket. Logs keep the path and drop the query.
+QUERY_REDACTED_PATHS = ("/auth/vtc/continue/",)
+
+
+def is_query_redacted(path):
+    """True for a route whose query is a secret, with or without the trailing slash."""
+    return path.rstrip("/") + "/" in QUERY_REDACTED_PATHS
+
+
+def loggable_path(request_path, full_path):
+    """The path to write to a log: the full path, or only the path for a route whose query is a secret."""
+    return request_path if is_query_redacted(request_path) else full_path
+
+
+class RedactTicketQueryFilter(logging.Filter):
+    """Drop the query string from access log records of routes in QUERY_REDACTED_PATHS.
+
+    The uvicorn access record carries the request target as its third argument.
+    """
+
+    def filter(self, record):
+        args = record.args
+        if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
+            target = args[2]
+            path = target.partition("?")[0]
+            if path != target and is_query_redacted(path):
+                record.args = (*args[:2], path, *args[3:])
+        return True
 
 
 class SizedTimedRotatingFileHandler(handlers.TimedRotatingFileHandler):

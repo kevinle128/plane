@@ -14,6 +14,8 @@ from .views import (
     EmailCheckEndpoint,
     GitLabCallbackEndpoint,
     GitLabOauthInitiateEndpoint,
+    VtcSsoContinueEndpoint,
+    VtcSsoInitiateEndpoint,
     GitHubCallbackEndpoint,
     GitHubOauthInitiateEndpoint,
     GoogleCallbackEndpoint,
@@ -102,6 +104,9 @@ urlpatterns = [
         GitHubCallbackSpaceEndpoint.as_view(),
         name="space-github-callback",
     ),
+    ## VTC SSO
+    path("vtc/", VtcSsoInitiateEndpoint.as_view(), name="vtc-initiate"),
+    path("vtc/continue/", VtcSsoContinueEndpoint.as_view(), name="vtc-continue"),
     ## Gitlab Oauth
     path("gitlab/", GitLabOauthInitiateEndpoint.as_view(), name="gitlab-initiate"),
     path("gitlab/callback/", GitLabCallbackEndpoint.as_view(), name="gitlab-callback"),
