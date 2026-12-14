@@ -30,6 +30,7 @@ import type { TActivityTab } from "./activity-tabs";
 import { ActivityTabs, getActivityTabId, getActivityTabPanelId } from "./activity-tabs";
 import { useWorkItemCommentOperations } from "./helper";
 import { ActivitySortRoot } from "./sort-root";
+import { WorkItemTimelineRoot } from "./timeline/root";
 import { ActivityFilterRoot } from "./filter-root";
 
 type TIssueActivity = {
@@ -40,7 +41,7 @@ type TIssueActivity = {
   isIntakeIssue?: boolean;
 };
 
-type TActivityTabKey = "all" | "activity" | "comment";
+type TActivityTabKey = "all" | "activity" | "comment" | "timeline";
 
 const DEFAULT_ACTIVITY_TAB: TActivityTabKey = "all";
 
@@ -49,6 +50,8 @@ const ACTIVITY_TAB_FILTERS: Record<TActivityTabKey, TActivityFilters[]> = {
   all: defaultActivityFilters,
   activity: [EActivityFilterType.ACTIVITY, EActivityFilterType.STATE, EActivityFilterType.ASSIGNEE],
   comment: [EActivityFilterType.COMMENT],
+  // The Timeline tab has no filters; the menu is hidden for it and the sort button still orders the items.
+  timeline: [],
 };
 
 const isActivityTabKey = (key: string | null | undefined): key is TActivityTabKey =>
@@ -91,6 +94,7 @@ export const IssueActivity = observer(function IssueActivity(props: TIssueActivi
     { key: "all", label: t("common.all") },
     { key: "activity", label: t("common.activity") },
     { key: "comment", label: t("common.comments") },
+    { key: "timeline", label: t("work_item_timeline.tab") },
   ];
   const activeTabKey = isActivityTabKey(storedActiveTabKey) ? storedActiveTabKey : DEFAULT_ACTIVITY_TAB;
   const activeTabFilters = ACTIVITY_TAB_FILTERS[activeTabKey];
@@ -162,7 +166,7 @@ export const IssueActivity = observer(function IssueActivity(props: TIssueActivi
   if (!project) return <></>;
 
   const tabPanelId = getActivityTabPanelId(tabIdPrefix);
-  const showCommentBox = !disabled && activeTabKey !== "activity";
+  const showCommentBox = !disabled && activeTabKey !== "activity" && activeTabKey !== "timeline";
 
   return (
     <div className="py-8">
@@ -196,21 +200,30 @@ export const IssueActivity = observer(function IssueActivity(props: TIssueActivi
         className="flex flex-col gap-5 py-6"
       >
         <div className="min-h-[200px]">
-          <div className="space-y-3">
-            {showCommentBox && sortOrder === E_SORT_ORDER.DESC && renderCommentCreationBox}
-            <IssueActivityCommentRoot
-              projectId={projectId}
+          {activeTabKey === "timeline" ? (
+            <WorkItemTimelineRoot
               workspaceSlug={workspaceSlug}
-              isIntakeIssue={isIntakeIssue}
+              projectId={projectId}
               issueId={issueId}
-              selectedFilters={effectiveFilters}
-              activityOperations={activityOperations}
-              showAccessSpecifier={!!project.anchor}
-              disabled={disabled}
               sortOrder={sortOrder || E_SORT_ORDER.ASC}
             />
-            {showCommentBox && sortOrder === E_SORT_ORDER.ASC && renderCommentCreationBox}
-          </div>
+          ) : (
+            <div className="space-y-3">
+              {showCommentBox && sortOrder === E_SORT_ORDER.DESC && renderCommentCreationBox}
+              <IssueActivityCommentRoot
+                projectId={projectId}
+                workspaceSlug={workspaceSlug}
+                isIntakeIssue={isIntakeIssue}
+                issueId={issueId}
+                selectedFilters={effectiveFilters}
+                activityOperations={activityOperations}
+                showAccessSpecifier={!!project.anchor}
+                disabled={disabled}
+                sortOrder={sortOrder || E_SORT_ORDER.ASC}
+              />
+              {showCommentBox && sortOrder === E_SORT_ORDER.ASC && renderCommentCreationBox}
+            </div>
+          )}
         </div>
       </div>
       <AgentRunPanelRoot workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} />

@@ -6,6 +6,7 @@
 import hashlib
 import hmac
 import logging
+import re
 import time
 
 # Django imports
@@ -25,6 +26,12 @@ from plane.bgtasks.logger_task import process_logs
 api_logger = logging.getLogger("plane.api.request")
 
 DEVICE_AUTH_PATH_PREFIX = "/auth/device/"
+# Bodies of these routes are not stored: a recap is free text written by a user, and the extension Save and
+# team-list requests carry the Agent-Memory admin key.
+BODYLESS_PATH_PATTERNS = (
+    re.compile(r"^/api/v1/workspaces/[^/]+/agent-sessions/[^/]+/recap/$"),
+    re.compile(r"^/api/workspaces/[^/]+/extensions/agent-memory/(teams/)?$"),
+)
 
 
 class RequestLoggerMiddleware:
@@ -125,7 +132,7 @@ class APITokenLogMiddleware:
             return "[Could not decode content]"
 
     # Headers whose values must never be persisted in plaintext logs
-    SENSITIVE_HEADERS = frozenset({"x-api-key", "authorization", "cookie"})
+    SENSITIVE_HEADERS = frozenset({"x-api-key", "authorization", "cookie", "x-am-signature"})
 
     def _redacted_headers(self, request):
         """
@@ -150,6 +157,8 @@ class APITokenLogMiddleware:
         if request.path.startswith(DEVICE_AUTH_PATH_PREFIX):
             return
 
+        keep_bodies = not any(pattern.match(request.path) for pattern in BODYLESS_PATH_PATTERNS)
+
         try:
             log_data = {
                 # Tokenize the (high-entropy) API key into a stable, non-reversible
@@ -163,8 +172,8 @@ class APITokenLogMiddleware:
                 "method": request.method,
                 "query_params": redact_query_string(request.META.get("QUERY_STRING", "")),
                 "headers": self._redacted_headers(request),
-                "body": self._safe_decode_body(request_body) if request_body else None,
-                "response_body": self._safe_decode_body(response.content) if response.content else None,
+                "body": self._safe_decode_body(request_body) if request_body and keep_bodies else None,
+                "response_body": self._safe_decode_body(response.content) if response.content and keep_bodies else None,
                 "response_code": response.status_code,
                 "ip_address": get_client_ip(request=request),
                 "user_agent": request.META.get("HTTP_USER_AGENT", None),

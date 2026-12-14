@@ -71,6 +71,8 @@ export type ActivityTimelineItemProps = {
   children: ReactNode;
   /** Usually an `ActivityTimelineTimestamp`. */
   timestamp?: ReactNode;
+  /** A block under the event line, for example badges and links. */
+  extra?: ReactNode;
   /** Draw the rail down to the next entry. Turn off for the last one. */
   showConnector?: boolean;
   highlighted?: boolean;
@@ -83,7 +85,7 @@ export type ActivityTimelineItemProps = {
  * Entries are spaced by their own bottom padding so the rail runs unbroken between icons.
  */
 export function ActivityTimelineItem(props: ActivityTimelineItemProps) {
-  const { icon, actor, children, timestamp, showConnector = true, highlighted, id, className } = props;
+  const { icon, actor, children, timestamp, extra, showConnector = true, highlighted, id, className } = props;
 
   return (
     <div id={id} className={cn("relative flex items-start gap-3", { "pb-6": showConnector }, className)}>
@@ -92,6 +94,7 @@ export function ActivityTimelineItem(props: ActivityTimelineItemProps) {
       {/* pt-1 centres the first 18px line against the ~27px icon box. */}
       <div className="min-w-0 flex-1 pt-1 text-body-xs-regular break-words text-secondary">
         {actor && <span className="text-body-xs-medium text-primary">{actor}</span>} {children} {timestamp}
+        {extra && <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">{extra}</div>}
       </div>
     </div>
   );

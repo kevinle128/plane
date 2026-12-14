@@ -394,5 +394,90 @@
       "placeholder": "Replies to {agent} are not available yet.",
       "send": "Send"
     }
+  },
+  "extensions": {
+    "title": "Extensions",
+    "configure": "Configure",
+    "enable": "Enable",
+    "load_error": "Could not load the extensions.",
+    "status": {
+      "registered": "Webhook registered",
+      "disabled": "Disabled"
+    },
+    "agent_memory": {
+      "name": "Agent-Memory",
+      "blurb": "Show Paseo and agent sessions on the work item timeline.",
+      "description": "Show agent sessions of this workspace on the work item timeline.",
+      "meta": {
+        "enabled_by": "Enabled by",
+        "team": "Team",
+        "webhook": "Webhook"
+      },
+      "disable": "Disable",
+      "disable_hint": "Disable removes the webhook and the saved key from Plane and stops new sessions from appearing. The key stays valid in Agent-Memory.",
+      "connection": "Connection",
+      "url_label": "Agent-Memory URL",
+      "key_label": "System Admin API key",
+      "key_hint": "Stored encrypted. Plane never shows it again.",
+      "team_label": "Team",
+      "team_hint": "One workspace uses one team.",
+      "team_placeholder": "Select a team",
+      "save": "Save",
+      "saved": "Agent-Memory settings saved.",
+      "disabled": "Agent-Memory disabled.",
+      "disabled_remote_error": "Agent-Memory is disabled in Plane, but Agent-Memory could not delete the webhook.",
+      "automation_note": "is one workspace switch on the Integrations page, because it uses both Agent-Memory and Git Event Hub.",
+      "open_integrations": "Open Integrations"
+    },
+    "automation": {
+      "title": "Task automation",
+      "description": "One switch for the whole workspace. Each rule needs its extension to be enabled.",
+      "auto_state_label": "Auto change task state",
+      "auto_state_hint": "In Progress when a Paseo pane links the task (Agent-Memory). Done when every linked MR is merged or closed (Git Event Hub)."
+    },
+    "errors": {
+      "agent_memory_unreachable": "Plane cannot reach Agent-Memory at this URL.",
+      "agent_memory_timeout": "Agent-Memory did not answer in time.",
+      "agent_memory_bad_url": "This URL is not valid or is not allowed.",
+      "agent_memory_not_system_admin": "This key does not belong to a System Admin of Agent-Memory.",
+      "agent_memory_team_not_found": "This team is not available for this key.",
+      "agent_memory_team_in_use": "Another workspace already uses this team.",
+      "agent_memory_instance_ambiguous": "This Agent-Memory has more than one instance.",
+      "agent_memory_save_failed": "Plane could not save the connection. Try again.",
+      "agent_memory_error": "Agent-Memory returned an error.",
+      "admin_key_required": "Enter the System Admin API key.",
+      "invalid_request": "The request is not valid.",
+      "generic": "Something went wrong. Try again."
+    }
+  },
+  "work_item_timeline": {
+    "tab": "Timeline",
+    "now": "now",
+    "recap": "Recap",
+    "recap_updated": "updated {time}",
+    "copy_session_id": "Copy session ID",
+    "copy_session_id_title": "Copy session ID to look it up with the Agent-Memory MCP",
+    "copied": "Copied",
+    "session": {
+      "ran": "ran a session",
+      "running": "is running a session",
+      "idle": "has an idle session",
+      "turns": "{count} turns"
+    },
+    "purpose": {
+      "implement": "Implement"
+    },
+    "status": {
+      "active": "Active",
+      "idle": "Idle",
+      "completed": "Completed"
+    },
+    "auto_state": {
+      "actor": "Plane",
+      "moved_before": "moved the state to",
+      "moved_after": "because a Paseo session started on this work item",
+      "automatic": "Automatic",
+      "paseo_pane": "Paseo pane"
+    }
   }
 }

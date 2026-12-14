@@ -1,0 +1,102 @@
+/**
+ * Copyright (c) 2023-present Plane Software, Inc. and contributors
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * See the LICENSE file for details.
+ */
+
+import { API_BASE_URL } from "@plane/constants";
+import type {
+  TAgentMemoryDisableResult,
+  TAgentMemorySaveInput,
+  TAgentMemoryTeam,
+  TAgentMemoryTeamsInput,
+  TExtensionError,
+  TExtensionList,
+  TWorkItemTimeline,
+  TWorkspaceExtension,
+} from "@plane/types";
+import { APIService } from "@/services/api.service";
+
+/** API error body with the HTTP status. A body that is not JSON gives an empty code, so the caller shows the generic message. */
+function toExtensionError(error: unknown): TExtensionError {
+  const response = (error as { response?: { status?: number; data?: unknown } } | null)?.response;
+  const data = response?.data;
+  const body = data && typeof data === "object" ? (data as Partial<TExtensionError>) : {};
+  return { error: typeof body.error === "string" ? body.error : "", status: response?.status };
+}
+
+/** Workspace extension endpoints (`api/workspaces/<slug>/extensions/`). Errors reject with the API error body and the HTTP status. */
+export class ExtensionService extends APIService {
+  constructor() {
+    super(API_BASE_URL);
+  }
+
+  private base(workspaceSlug: string): string {
+    return `/api/workspaces/${workspaceSlug}/extensions`;
+  }
+
+  async list(workspaceSlug: string): Promise<TExtensionList> {
+    return this.get(`${this.base(workspaceSlug)}/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw toExtensionError(error);
+      });
+  }
+
+  async updateSettings(
+    workspaceSlug: string,
+    autoChangeTaskState: boolean
+  ): Promise<{ auto_change_task_state: boolean }> {
+    return this.patch(`${this.base(workspaceSlug)}/settings/`, { auto_change_task_state: autoChangeTaskState })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw toExtensionError(error);
+      });
+  }
+
+  /** The Agent-Memory extension, or `null` when it was never saved. */
+  async getAgentMemory(workspaceSlug: string): Promise<TWorkspaceExtension | null> {
+    return this.get(`${this.base(workspaceSlug)}/agent-memory/`)
+      .then((response) => response?.data as TWorkspaceExtension)
+      .catch((error) => {
+        const failure = toExtensionError(error);
+        if (failure.status === 404) return null;
+        throw failure;
+      });
+  }
+
+  async listAgentMemoryTeams(workspaceSlug: string, data: TAgentMemoryTeamsInput): Promise<TAgentMemoryTeam[]> {
+    return this.post(`${this.base(workspaceSlug)}/agent-memory/teams/`, data)
+      .then((response) => response?.data?.teams)
+      .catch((error) => {
+        throw toExtensionError(error);
+      });
+  }
+
+  async saveAgentMemory(workspaceSlug: string, data: TAgentMemorySaveInput): Promise<TWorkspaceExtension> {
+    return this.put(`${this.base(workspaceSlug)}/agent-memory/`, data)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw toExtensionError(error);
+      });
+  }
+
+  async disableAgentMemory(workspaceSlug: string): Promise<TAgentMemoryDisableResult> {
+    return this.post(`${this.base(workspaceSlug)}/agent-memory/disable/`, {})
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw toExtensionError(error);
+      });
+  }
+
+  /** Agent sessions and automatic state changes of one work item. */
+  async getWorkItemTimeline(workspaceSlug: string, projectId: string, issueId: string): Promise<TWorkItemTimeline> {
+    return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/issues/${issueId}/timeline/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw toExtensionError(error);
+      });
+  }
+}
+
+export const extensionService = new ExtensionService();

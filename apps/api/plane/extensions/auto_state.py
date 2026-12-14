@@ -1,0 +1,199 @@
+# Copyright (c) 2023-present Plane Software, Inc. and contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+# See the LICENSE file for details.
+
+"""Automatic In Progress: a session that binds to a work item moves it to the project's started state.
+
+The change is a normal state change made by a per-workspace automation user
+named "Plane" (the activity feed, notifications and webhooks see it like any
+other change). The state is written inside the caller's transaction. The
+activity tasks are enqueued after commit; a row whose enqueue failed keeps
+its dispatch timestamps empty and a beat task sends what is missing.
+"""
+
+# Python imports
+import json
+import logging
+import uuid
+from datetime import timedelta
+from urllib.parse import urlparse
+
+# Django imports
+from django.conf import settings
+from django.contrib.auth.hashers import make_password
+from django.core.serializers.json import DjangoJSONEncoder
+from django.db import IntegrityError, transaction
+from django.db.models import Q
+from django.utils import timezone
+
+# Module imports
+from plane.api.serializers import IssueSerializer
+from plane.bgtasks.issue_activities_task import issue_activity
+from plane.bgtasks.webhook_task import model_activity
+from plane.db.models import (
+    State,
+    User,
+    WorkItemAutoStateChange,
+    WorkItemAutoStateReason,
+    WorkspaceAutomationSetting,
+)
+from plane.db.models.user import BotTypeEnum
+from plane.db.models.state import StateGroup
+
+logger = logging.getLogger("plane.extensions.auto_state")
+
+# A row waits this long before the beat task takes it, so the normal after-commit path goes first.
+RETRY_AFTER = timedelta(minutes=1)
+
+
+def switch_is_on(workspace):
+    setting = WorkspaceAutomationSetting.objects.filter(workspace=workspace).first()
+    return bool(setting and setting.auto_change_task_state)
+
+
+def target_state(project_id):
+    """The project's non-triage started state with the lowest sequence, or None."""
+    return (
+        State.objects.filter(
+            project_id=project_id,
+            group=StateGroup.STARTED.value,
+            is_triage=False,
+            deleted_at__isnull=True,
+        )
+        .order_by("sequence")
+        .first()
+    )
+
+
+def automation_bot(workspace):
+    """The "Plane" user that is the actor of automatic changes; created on first use.
+
+    It has no workspace membership. The unique username makes a concurrent
+    create fail; the loser reads the winner's row.
+    """
+    username = f"automation_bot_{workspace.id}"
+    host = urlparse(settings.WEB_URL or "").hostname or "plane.local"
+    try:
+        with transaction.atomic():
+            bot, _ = User.objects.get_or_create(
+                username=username,
+                defaults={
+                    "email": f"{username}@{host}",
+                    "display_name": "Plane",
+                    "first_name": "Plane",
+                    "last_name": "",
+                    "is_bot": True,
+                    "bot_type": BotTypeEnum.AUTOMATION,
+                    "password": make_password(uuid.uuid4().hex),
+                    "is_password_autoset": True,
+                },
+            )
+    except IntegrityError:
+        bot = User.objects.get(username=username)
+    return bot
+
+
+def on_session_bound(workspace, issue, session):
+    """Move ``issue`` to In Progress when the switch is on. Call with the issue row locked."""
+    if issue.archived_at is not None or issue.project.archived_at is not None:
+        return None
+    if not switch_is_on(workspace):
+        return None
+    target = target_state(issue.project_id)
+    if target is None or issue.state_id == target.id:
+        return None
+
+    bot = automation_bot(workspace)
+    from_state = issue.state
+    current_instance = json.dumps(IssueSerializer(issue).data, cls=DjangoJSONEncoder)
+    issue.state = target
+    issue.save(update_fields=["state", "updated_at"])
+    change = WorkItemAutoStateChange.objects.create(
+        project_id=issue.project_id,
+        issue=issue,
+        session=session,
+        reason=WorkItemAutoStateReason.SESSION_STARTED,
+        from_state=from_state,
+        to_state=target,
+        to_state_name=target.name,
+        current_instance=current_instance,
+        actor=bot,
+    )
+    change_id = change.id
+    transaction.on_commit(lambda: dispatch_activity(change_id))
+    return change
+
+
+def _claim(change_id, field):
+    """Claim one side effect of a change. Returns True for the single caller that wins the claim."""
+    return (
+        WorkItemAutoStateChange.objects.filter(pk=change_id, **{f"{field}__isnull": True}).update(
+            **{field: timezone.now()}
+        )
+        == 1
+    )
+
+
+def _release(change_id, field):
+    WorkItemAutoStateChange.objects.filter(pk=change_id).update(**{field: None})
+
+
+def dispatch_activity(change_id):
+    """Enqueue the activity task and the webhook task of one change, each claimed on its own.
+
+    A claim is taken before the enqueue, so two dispatchers never send the same
+    effect. A failed enqueue releases only its own claim, so a retry sends only
+    what is missing. The serialized issue uses the key ``state``, so the webhook
+    task finds the changed value.
+    """
+    change = WorkItemAutoStateChange.objects.select_related("workspace").filter(pk=change_id).first()
+    if change is None:
+        return False
+    requested = {"state": str(change.to_state_id)}
+    sent = True
+
+    if _claim(change_id, "activity_dispatched_at"):
+        try:
+            issue_activity.delay(
+                type="issue.activity.updated",
+                requested_data=json.dumps(requested),
+                current_instance=change.current_instance,
+                issue_id=str(change.issue_id),
+                actor_id=str(change.actor_id),
+                project_id=str(change.project_id),
+                epoch=int(change.created_at.timestamp()),
+                notification=True,
+                origin=settings.WEB_URL,
+            )
+        except Exception:
+            logger.exception("auto state activity enqueue failed: %s", change_id)
+            _release(change_id, "activity_dispatched_at")
+            sent = False
+
+    if _claim(change_id, "webhook_dispatched_at"):
+        try:
+            model_activity.delay(
+                model_name="issue",
+                model_id=str(change.issue_id),
+                requested_data=requested,
+                current_instance=change.current_instance,
+                actor_id=str(change.actor_id),
+                slug=change.workspace.slug,
+                origin=settings.WEB_URL,
+            )
+        except Exception:
+            logger.exception("auto state webhook enqueue failed: %s", change_id)
+            _release(change_id, "webhook_dispatched_at")
+            sent = False
+    return sent
+
+
+def dispatch_pending():
+    """Send the activity of changes whose enqueue failed; used by the beat task."""
+    cutoff = timezone.now() - RETRY_AFTER
+    ids = list(
+        WorkItemAutoStateChange.objects.filter(created_at__lt=cutoff)
+        .filter(Q(activity_dispatched_at__isnull=True) | Q(webhook_dispatched_at__isnull=True))
+        .values_list("id", flat=True)[:100]
+    )
+    return sum(1 for change_id in ids if dispatch_activity(change_id))

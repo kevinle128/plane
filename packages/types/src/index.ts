@@ -61,3 +61,5 @@ export * from "./workspace-views";
 export * from "./base-layouts";
 export * from "./pagination";
 export * from "./agent";
+
+export * from "./extension";
