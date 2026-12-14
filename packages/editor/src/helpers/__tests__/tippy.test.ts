@@ -66,7 +66,9 @@ describe("getNextValidIndex", () => {
       item: 0,
     });
     const filtered = [{ items: [] }, { items: [] }, { items: [item()] }];
-    expect(getNextValidIndex({ event: key("ArrowDown"), sections: filtered, selectedIndex: { section: 0, item: 0 } })).toEqual({
+    expect(
+      getNextValidIndex({ event: key("ArrowDown"), sections: filtered, selectedIndex: { section: 0, item: 0 } })
+    ).toEqual({
       section: 2,
       item: 0,
     });

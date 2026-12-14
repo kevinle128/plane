@@ -15,6 +15,7 @@ from rest_framework.response import Response
 
 # Module imports
 from plane.app.views import BaseAPIView
+from plane.authentication.provider.vtc.config import load_vtc_config
 from plane.db.models import Workspace
 from plane.license.api.permissions import InstanceAdminPermission
 from plane.license.api.serializers import InstanceSerializer
@@ -31,9 +32,18 @@ class InstanceEndpoint(BaseAPIView):
             return [InstanceAdminPermission()]
         return [AllowAny()]
 
+    def get(self, request):
+        response = self.get_instance_config(request)
+        # The VTC flag comes from the environment and is computed on every request, outside the two-hour
+        # response cache, so a changed variable shows without a cache flush.
+        config = response.data.get("config") if isinstance(response.data, dict) else None
+        if config is not None:
+            config["is_vtc_enabled"] = load_vtc_config() is not None
+        return response
+
     @cache_response(60 * 60 * 2, user=False)
     @method_decorator(cache_control(private=True, max_age=12))
-    def get(self, request):
+    def get_instance_config(self, request):
         instance = Instance.objects.first()
 
         # get the instance

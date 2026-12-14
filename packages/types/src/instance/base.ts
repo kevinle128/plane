@@ -50,6 +50,7 @@ export interface IInstanceConfig {
   is_google_enabled: boolean;
   is_github_enabled: boolean;
   is_gitlab_enabled: boolean;
+  is_vtc_enabled: boolean;
   is_gitea_enabled: boolean;
   is_magic_login_enabled: boolean;
   is_email_password_enabled: boolean;

@@ -18,6 +18,7 @@ from rest_framework.request import Request
 # Module imports
 from plane.utils.ip_address import get_client_ip
 from plane.utils.exception_logger import log_exception
+from plane.utils.logging import loggable_path
 from plane.bgtasks.logger_task import process_logs
 
 api_logger = logging.getLogger("plane.api.request")
@@ -61,7 +62,7 @@ class RequestLoggerMiddleware:
 
         # Log the request information
         api_logger.info(
-            f"{request.method} {request.get_full_path()} {response.status_code}",
+            f"{request.method} {loggable_path(request.path, request.get_full_path())} {response.status_code}",
             extra={
                 "path": request.path,
                 "method": request.method,
