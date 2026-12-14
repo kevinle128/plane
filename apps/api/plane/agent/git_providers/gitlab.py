@@ -111,6 +111,8 @@ class GitlabClient:
             f"groups/{account.external_id}/projects",
             params={
                 "search": keyword,
+                # Match the subgroup path too, so "vtc/nt" or a subgroup name finds its projects.
+                "search_namespaces": "true",
                 "include_subgroups": "true",
                 "with_shared": "false",
                 "archived": "false",

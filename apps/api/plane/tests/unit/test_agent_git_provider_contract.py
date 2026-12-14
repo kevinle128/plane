@@ -165,6 +165,7 @@ class TestSearchPagination:
         assert [call["params"] for call in fake.calls] == [
             {
                 "search": "api",
+                "search_namespaces": "true",
                 "include_subgroups": "true",
                 "with_shared": "false",
                 "archived": "false",

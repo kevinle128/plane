@@ -24,6 +24,8 @@ type Options = {
   search: string;
 };
 
+const MIN_SEARCH_LENGTH = 3;
+
 /**
  * Live repository search for the repository pickers. Each request reads one page (at most 20 rows) from the
  * Git provider with the debounced keyword; `loadMore` reads the next page with the cursor of the last one.
@@ -31,6 +33,9 @@ type Options = {
 export function useRepositorySearch(options: Options) {
   const { workspaceSlug, projectId, enabled, search } = options;
   const keyword = useDebounce(search.trim(), SEARCH_DEBOUNCE_MS);
+  // GitLab returns nothing for a search term shorter than three characters, while GitHub still matches it.
+  // Such a term is still sent; `tooShort` only lets the picker explain an empty result.
+  const tooShort = keyword.length > 0 && keyword.length < MIN_SEARCH_LENGTH;
 
   const { data, error, isLoading, isValidating, setSize, mutate } = useSWRInfinite<TAgentGitRepositoryPage>(
     (_index, previous) => {
@@ -41,10 +46,10 @@ export function useRepositorySearch(options: Options) {
         previous?.next_cursor ?? "",
       ] as const;
     },
-    ([, , cursor]: readonly [string, string, string]) =>
+    ([, term, cursor]: readonly [string, string, string]) =>
       agentGitService.listRepositories(workspaceSlug, {
         ...(projectId ? { exclude_project: projectId } : {}),
-        ...(keyword ? { search: keyword } : {}),
+        ...(term ? { search: term } : {}),
         ...(cursor ? { cursor } : {}),
       }),
     { revalidateOnFocus: false, revalidateFirstPage: false }
@@ -52,6 +57,7 @@ export function useRepositorySearch(options: Options) {
 
   const rows = useMemo<TAgentGitRepository[]>(() => (data ?? []).flatMap((page) => page.results), [data]);
   return {
+    tooShort,
     rows,
     error,
     isLoading,

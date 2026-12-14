@@ -155,6 +155,7 @@
       "public": "Public",
       "also_in": "also in: {projects}",
       "empty": "No repository matches.",
+      "search_min_length": "Type at least 3 characters to search.",
       "loading": "Loading repositories",
       "load_error": "Repositories could not be loaded. Try again.",
       "not_connected_title": "No Git provider is connected in this workspace",
