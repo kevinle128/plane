@@ -1,0 +1,45 @@
+# Value that differs per deployment. Not read by any pod: kustomization.yaml copies it
+# into plane-config.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: plane-deploy
+data:
+  # HTTPS address of `tailscale serve` on the node (port 8131). Every public
+  # URL of Plane below comes from this one value.
+  PUBLIC_URL: "https://vtc.taildae6a9.ts.net:8131"
+---
+# Non-secret settings of all Plane services. The six public URLs are filled in by
+# kustomization.yaml from plane-deploy.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: plane-config
+data:
+  DEBUG: "0"
+  WEB_URL: ""
+  CORS_ALLOWED_ORIGINS: ""
+  ADMIN_BASE_URL: ""
+  ADMIN_BASE_PATH: "/god-mode"
+  SPACE_BASE_URL: ""
+  SPACE_BASE_PATH: "/spaces"
+  APP_BASE_URL: ""
+  APP_BASE_PATH: ""
+  LIVE_BASE_URL: ""
+  LIVE_BASE_PATH: "/live"
+  GUNICORN_WORKERS: "2"
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  REDIS_URL: redis://valkey:6379/
+  # The Service named rabbitmq would otherwise inject RABBITMQ_PORT=tcp://...
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_PORT: "5672"
+  USE_MINIO: "1"
+  # Presigned upload URLs must use https, as the public address does.
+  MINIO_ENDPOINT_SSL: "1"
+  AWS_S3_ENDPOINT_URL: http://plane-minio:9000
+  AWS_S3_BUCKET_NAME: uploads
+  FILE_SIZE_LIMIT: "5242880"
+  API_BASE_URL: http://api:8000
+  VTC_SSO_BASE_URL: https://inside.vtcmobile.vn/sso
+  VTC_SSO_SERVICE_ID: "566618"

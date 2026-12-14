@@ -1,0 +1,35 @@
+# Runs the Django migrations once per Argo CD sync, after the data services (wave 0)
+# are ready and before the apps (wave 2) roll.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrator
+  labels:
+    app: migrator
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 1800
+  template:
+    metadata:
+      labels:
+        app: migrator
+    spec:
+      enableServiceLinks: false
+      restartPolicy: Never
+      containers:
+        - name: migrator
+          image: ghcr.io/kevinle128/plane-api
+          command: [./bin/docker-entrypoint-migrator.sh]
+          envFrom:
+            - configMapRef: { name: plane-config }
+            - secretRef: { name: plane-env }
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi

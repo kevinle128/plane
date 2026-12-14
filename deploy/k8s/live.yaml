@@ -1,0 +1,61 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: live
+  labels:
+    app: live
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: live
+  template:
+    metadata:
+      labels:
+        app: live
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: live
+          image: ghcr.io/kevinle128/plane-live
+          ports:
+            - name: http
+              containerPort: 3000
+          # API_BASE_URL, REDIS_URL, CORS_ALLOWED_ORIGINS and LIVE_BASE_PATH come from
+          # plane-config. The server secret must equal the one of the API.
+          envFrom:
+            - configMapRef: { name: plane-config }
+          env:
+            - name: PORT
+              value: "3000"
+            - name: LIVE_SERVER_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: plane-env, key: LIVE_SERVER_SECRET_KEY } }
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: live
+spec:
+  selector:
+    app: live
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http

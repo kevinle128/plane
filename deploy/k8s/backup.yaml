@@ -1,0 +1,80 @@
+# Daily pg_dump in custom format to the PVC plane-backups; the newest 7 dumps stay.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: plane-backups
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+    # A local-path claim stays Pending until a pod uses it, so it must not block wave 0.
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgres-backup
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  schedule: "0 3 * * *"
+  timeZone: Asia/Ho_Chi_Minh
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 3600
+      template:
+        spec:
+          enableServiceLinks: false
+          restartPolicy: Never
+          containers:
+            - name: backup
+              image: postgres:15.7-alpine
+              env:
+                - name: PGHOST
+                  value: postgres
+                - name: PGUSER
+                  valueFrom: { secretKeyRef: { name: plane-env, key: POSTGRES_USER } }
+                - name: PGDATABASE
+                  valueFrom: { secretKeyRef: { name: plane-env, key: POSTGRES_DB } }
+                - name: PGPASSWORD
+                  valueFrom: { secretKeyRef: { name: plane-env, key: POSTGRES_PASSWORD } }
+              command:
+                - sh
+                - -c
+                - |
+                  set -eu
+                  # Scheduled and manual Jobs hold this lock from cleanup through rotation, so
+                  # a Job waits (up to activeDeadlineSeconds) while another one still writes.
+                  # The kernel drops the lock when the holder dies, so any partial seen under
+                  # the lock belongs to a dead run and is safe to delete.
+                  exec 9>/backups/.lock
+                  flock 9
+                  # Drop partial dumps left by failed runs, and this run's partial on failure.
+                  find /backups -maxdepth 1 -name '*.partial' -exec rm -f {} +
+                  file="/backups/plane-$(date +%Y%m%d-%H%M%S).dump"
+                  trap 'rm -f "$file.partial"' EXIT
+                  pg_dump -Fc -f "$file.partial"
+                  mv "$file.partial" "$file"
+                  ls -1t /backups/plane-*.dump | tail -n +8 | xargs -r rm -f
+                  ls -l /backups
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  memory: 512Mi
+              volumeMounts:
+                - name: backups
+                  mountPath: /backups
+          volumes:
+            - name: backups
+              persistentVolumeClaim:
+                claimName: plane-backups
