@@ -76,8 +76,34 @@ def plane_host():
     return f"{parts.scheme}://{parts.netloc}"
 
 
-def webhook_url():
-    return f"{plane_host()}{WEBHOOK_PATH}"
+MAX_WEBHOOK_URL_LENGTH = 1000
+
+
+def default_webhook_url():
+    """The address Agent-Memory posts to when the workspace sets none.
+
+    ``AGENT_MEMORY_WEBHOOK_URL`` replaces the public address when Agent-Memory cannot reach it, for example a
+    cluster where both run and the public address answers only outside the cluster.
+    """
+    override = (getattr(settings, "AGENT_MEMORY_WEBHOOK_URL", "") or "").strip()
+    return override or f"{plane_host()}{WEBHOOK_PATH}"
+
+
+def webhook_url(row=None):
+    """The address of the workspace, or the default."""
+    stored = ((row.config or {}).get("webhook_url") if row is not None else "") or ""
+    return stored or default_webhook_url()
+
+
+def _checked_webhook_url(value):
+    """An empty value means the default. Anything else must be an absolute http or https URL."""
+    value = (value or "").strip()
+    if not value:
+        return ""
+    parts = urlsplit(value)
+    if len(value) > MAX_WEBHOOK_URL_LENGTH or parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ExtensionError("agent_memory_webhook_url_invalid", 400)
+    return value
 
 
 def resolve_key(row, base_url, supplied):
@@ -159,9 +185,16 @@ def _same_registration(row, base_url, instance, team_id):
     )
 
 
-def save(workspace, user, base_url, supplied_key, team_id):
-    """Check the key, register the webhook and store the connection. Returns the row."""
+def save(workspace, user, base_url, supplied_key, team_id, webhook_address=""):
+    """Check the key, register the webhook and store the connection. Returns the row.
+
+    ``webhook_address`` is the address Agent-Memory posts to; empty means the default.
+    """
     base_url = _checked_base_url(base_url)
+    webhook_address = _checked_webhook_url(webhook_address)
+    if webhook_address == default_webhook_url():
+        # The form shows the default; storing it would hide a later change of the default.
+        webhook_address = ""
     if not isinstance(team_id, str) or not team_id.strip():
         raise ExtensionError("agent_memory_team_not_found", 400)
     team_id = team_id.strip()
@@ -219,7 +252,7 @@ def save(workspace, user, base_url, supplied_key, team_id):
                 instance,
                 key,
                 team_id=team_id,
-                url=webhook_url(),
+                url=webhook_address or default_webhook_url(),
                 secret=secret,
                 plane_host=host,
                 workspace_slug=workspace.slug,
@@ -259,6 +292,8 @@ def save(workspace, user, base_url, supplied_key, team_id):
                 row.webhook_secret = secret_cipher
                 row.remote_webhook_id = webhook_id
                 row.config = {"team_id": team_id, "team_name": team["name"], "instance_id": instance}
+                if webhook_address:
+                    row.config["webhook_url"] = webhook_address
                 row.status = WorkspaceExtensionStatus.REGISTERED
                 row.enabled_by = user
                 row.enabled_at = timezone.now()

@@ -180,6 +180,9 @@ elif _num_proxies_raw:
 # API key throttle rate (DRF SimpleRateThrottle format, e.g. "60/minute")
 API_KEY_RATE_LIMIT = os.environ.get("API_KEY_RATE_LIMIT", "60/minute")
 
+# Address that Agent-Memory posts session events to. Empty: the public WEB_URL address.
+AGENT_MEMORY_WEBHOOK_URL = os.environ.get("AGENT_MEMORY_WEBHOOK_URL", "")
+
 # Django Auth Backend
 AUTHENTICATION_BACKENDS = ("django.contrib.auth.backends.ModelBackend",)  # default
 
