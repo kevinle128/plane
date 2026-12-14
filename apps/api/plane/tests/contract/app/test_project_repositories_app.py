@@ -3,6 +3,7 @@
 # See the LICENSE file for details.
 
 import threading
+import time
 from datetime import timedelta
 
 import pytest
@@ -12,6 +13,8 @@ from rest_framework import status
 
 from plane.agent.services import git_connection
 from plane.agent.services.git_connection import primary_binding
+from plane.app.views.project import repository as repository_view
+from plane.bgtasks.deletion_task import soft_delete_related_objects
 from plane.db.models import (
     AgentGitRepository,
     AgentRun,
@@ -271,6 +274,54 @@ class TestAddRepository:
         response = add(session_client, workspace, project, repos[0])
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
+        assert not ProjectRepositoryBinding.objects.filter(project_id=project.id).exists()
+
+    @pytest.mark.django_db(transaction=True)
+    def test_project_delete_waits_for_a_locked_add_and_cleanup_removes_its_binding(
+        self, workspace, create_user, repos, mock_celery, monkeypatch
+    ):
+        project = make_project(workspace, create_user, identifier="LCK")
+        locked = threading.Event()
+        delete_started = threading.Event()
+        events = []
+        real_binding_items = repository_view._binding_items
+
+        def binding_items_while_locked(*args, **kwargs):
+            # Runs inside the add transaction, after the project row is locked and the binding inserted.
+            locked.set()
+            delete_started.wait(timeout=30)
+            # Give an unblocked delete time to finish first, so a missing lock fails the order check.
+            time.sleep(0.5)
+            events.append("add")
+            return real_binding_items(*args, **kwargs)
+
+        monkeypatch.setattr(repository_view, "_binding_items", binding_items_while_locked)
+        results = []
+        errors = []
+
+        def run():
+            try:
+                response = add(client_for_user(create_user), workspace, project, repos[0])
+                results.append(response.status_code)
+            except Exception as exc:  # surfaced through the errors list
+                errors.append(exc)
+            finally:
+                db_connection.close()
+
+        thread = threading.Thread(target=run)
+        thread.start()
+        assert locked.wait(timeout=30)
+        delete_started.set()
+        # The soft delete runs on this thread's own connection and must block on the row lock.
+        Project.objects.filter(pk=project.pk).delete()
+        events.append("delete")
+        thread.join(timeout=60)
+        assert not thread.is_alive()
+
+        assert not errors, errors
+        assert results == [status.HTTP_201_CREATED]
+        assert events == ["add", "delete"]
+        soft_delete_related_objects("db", "project", project.pk)
         assert not ProjectRepositoryBinding.objects.filter(project_id=project.id).exists()
 
     @pytest.mark.django_db
