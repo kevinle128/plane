@@ -17,9 +17,7 @@ import type { TProjectRepository } from "@plane/types";
 import {
   AgentGitProviderIcon,
   agentGitErrorMessage,
-  agentGitRepositoriesKey,
   projectRepositoriesKey,
-  projectRepositoryCandidatesKey,
 } from "@/components/settings/integrations/git/provider-meta";
 import { AgentGitService } from "@/services/agent/git.service";
 import { AddRepositoryDialog } from "./add-repository-dialog";
@@ -100,13 +98,8 @@ export const ProjectRepositories = observer(function ProjectRepositories(props: 
     isLoading,
   } = useSWR(listKey, () => agentGitService.listProjectRepositories(workspaceSlug, projectId));
 
-  // The project list and every catalog view that marks repositories as used must read fresh data.
-  const refreshAfterChange = () =>
-    Promise.all([
-      mutate(listKey),
-      mutate(projectRepositoryCandidatesKey(workspaceSlug, projectId)),
-      mutate(agentGitRepositoriesKey(workspaceSlug)),
-    ]);
+  // The Add repository dialog searches again each time it opens, so only the project list is refreshed.
+  const refreshAfterChange = () => mutate(listKey);
 
   const handleRemove = async () => {
     if (!removing) return;

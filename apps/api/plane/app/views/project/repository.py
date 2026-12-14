@@ -111,10 +111,10 @@ class ProjectRepositoriesEndpoint(BaseAPIView):
         project = Project.objects.filter(pk=project_id, workspace=workspace).first()
         if project is None:
             return Response({"error": "Project not found"}, status=status.HTTP_404_NOT_FOUND)
-        # Only the catalog row id is read: the base ref is always the repository default branch.
+        # Use the provider's default branch.
         try:
-            fields = git_connection.resolve_binding_request(
-                workspace, {"repository_id": request.data.get("repository_id")}, project=project
+            fields, info = git_connection.resolve_binding_request(
+                workspace, {key: request.data.get(key) for key in ("account_id", "external_id")}, project=project
             )
         except ProviderError as error:
             return Response(error.as_response_body(), status=error.http_status)
@@ -124,7 +124,7 @@ class ProjectRepositoriesEndpoint(BaseAPIView):
                 # then sees the new binding); recheck it because a delete may have committed meanwhile.
                 if Project.objects.select_for_update().filter(pk=project.pk).only("id").first() is None:
                     return Response({"error": "Project not found"}, status=status.HTTP_404_NOT_FOUND)
-                created = ProjectRepositoryBinding.objects.create(project=project, **fields)
+                created = git_connection.create_repository_binding(project, fields, info)
                 binding = _project_bindings(slug, project_id).get(pk=created.pk)
                 item = _binding_items(request.user, workspace, project_id, [binding])[0]
         except IntegrityError as error:

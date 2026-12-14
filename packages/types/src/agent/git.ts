@@ -64,8 +64,6 @@ export type TAgentGitAccount = {
   attached_by: string | null;
   attached_at: string | null;
   removed_at: string | null;
-  catalog_refreshed_at: string | null;
-  catalog_error: string;
 };
 
 /** Result of removing a GitHub installation from Plane. */
@@ -74,8 +72,9 @@ export type TAgentGitAccountRemoval = TAgentGitAccount & {
   settings_url: string;
 };
 
-/** A repository in the workspace catalog. */
+/** A repository found by a live search. Nothing is stored until it is added to a project. */
 export type TAgentGitRepository = {
+  /** Key of this list row (`<account_id>:<external_id>`), not a database ID. */
   id: string;
   provider: TAgentGitProvider;
   host: string;
@@ -112,9 +111,10 @@ export type TProjectRepository = {
   also_in: TAgentGitProjectRef[];
 };
 
-/** Repository choice sent with project create. Only the catalog row ID and an optional base ref are read. */
+/** Repository choice sent with project create. Only the account, the provider repository ID and an optional base ref are read. */
 export type TAgentGitRepositorySelection = {
-  repository_id: string;
+  account_id: string;
+  external_id: string;
   base_ref?: string;
 };
 
@@ -142,7 +142,6 @@ export type TAgentGitRepositoryPage = {
 export type TAgentGitRepositoryQuery = {
   provider?: TAgentGitProvider;
   search?: string;
-  owner?: string;
   cursor?: string;
   /** Hide the repositories this project already has. */
   exclude_project?: string;

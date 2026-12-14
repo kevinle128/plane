@@ -8,15 +8,13 @@ import { useId, useMemo, useState } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
 import useSWR from "swr";
+import { Button } from "@makeplane/propel/components/button";
 import { Input } from "@makeplane/propel/components/input";
-import { Select, SelectContent, SelectItem, SelectList, SelectTrigger } from "@makeplane/propel/components/select";
 import { UnlinkOutline } from "@makeplane/propel/icons";
 import {
   describeRepositoryRow,
-  filterRepositories,
   getAccountTypeLabelKey,
   getRepositoryGroupLabel,
-  getRepositoryOwners,
   groupRepositories,
 } from "@plane/blocks/agent-run";
 import { AGENT_GIT_PROVIDERS } from "@plane/constants";
@@ -27,13 +25,12 @@ import {
   AgentGitProviderIcon,
   agentGitConnectionsKey,
   agentGitProviderLabel,
-  agentGitRepositoriesKey,
 } from "@/components/settings/integrations/git/provider-meta";
 import { useAgentGit } from "@/hooks/store/use-agent-git";
+import { useRepositorySearch } from "../repositories/use-repository-search";
 
-const NO_REPOSITORIES: TAgentGitRepository[] = [];
-/** Owner filter value that shows the repositories of every owner. */
-const ALL_OWNERS = "";
+/** The key of a list row (`<account_id>:<external_id>`) for a stored selection. */
+const selectionKey = (selection: TAgentGitRepositorySelection) => `${selection.account_id}:${selection.external_id}`;
 
 type Props = {
   workspaceSlug: string;
@@ -85,9 +82,10 @@ function RepositoryRow(props: {
 export const ProjectRepositorySection = observer(function ProjectRepositorySection(props: Props) {
   const { workspaceSlug, value, onChange } = props;
   const { t } = useTranslation();
-  const { fetchConnections, isConnected, fetchRepositories, repositoriesByWorkspace } = useAgentGit();
+  const { fetchConnections, isConnected } = useAgentGit();
   const [search, setSearch] = useState("");
-  const [owner, setOwner] = useState(ALL_OWNERS);
+  // The list changes with the keyword, so the chosen row is kept to show its default branch.
+  const [selectedRow, setSelectedRow] = useState<TAgentGitRepository | null>(null);
   const radioName = useId();
   const headingId = useId();
 
@@ -96,24 +94,15 @@ export const ProjectRepositorySection = observer(function ProjectRepositorySecti
   );
   const connectedProviders = AGENT_GIT_PROVIDERS.filter((provider) => isConnected(workspaceSlug, provider));
   const hasConnection = connectedProviders.length > 0;
-  // The catalog reads every page; do not read it again each time the window gets focus.
-  const { isLoading: isLoadingRepositories, error } = useSWR(
-    hasConnection ? agentGitRepositoriesKey(workspaceSlug) : null,
-    () => fetchRepositories(workspaceSlug),
-    { revalidateOnFocus: false }
-  );
-
-  const rows = repositoriesByWorkspace[workspaceSlug] ?? NO_REPOSITORIES;
-  const owners = useMemo(() => getRepositoryOwners(rows), [rows]);
-  const ownerOptions = useMemo(
-    () => [
-      { value: ALL_OWNERS, label: t("agent_git.repository.all_owners") },
-      ...owners.map((item) => ({ value: item, label: item })),
-    ],
-    [owners, t]
-  );
-  const groups = useMemo(() => groupRepositories(filterRepositories(rows, { search, owner })), [rows, search, owner]);
-  const selectedRow = rows.find((row) => row.id === value?.repository_id) ?? null;
+  const {
+    rows,
+    error,
+    isLoading: isLoadingRepositories,
+    isValidating,
+    nextCursor,
+    loadMore,
+  } = useRepositorySearch({ workspaceSlug, projectId: null, enabled: hasConnection, search });
+  const groups = useMemo(() => groupRepositories(rows), [rows]);
 
   if (isLoadingConnections) return null;
 
@@ -175,22 +164,6 @@ export const ProjectRepositorySection = observer(function ProjectRepositorySecti
             aria-label={t("agent_git.repository.search_label")}
           />
         </div>
-        <Select<string> items={ownerOptions} value={owner} onValueChange={(next) => setOwner(next ?? ALL_OWNERS)}>
-          <SelectTrigger
-            size="md"
-            width="fit"
-            aria-label={t("agent_git.repository.owner_label")}
-            // An empty value counts as no selection, so the placeholder names the "all owners" choice.
-            placeholder={t("agent_git.repository.all_owners")}
-          />
-          <SelectContent side="bottom" align="end">
-            <SelectList>
-              {ownerOptions.map((option) => (
-                <SelectItem key={option.value} value={option.value} label={option.label} />
-              ))}
-            </SelectList>
-          </SelectContent>
-        </Select>
       </div>
       <div
         role="radiogroup"
@@ -222,7 +195,7 @@ export const ProjectRepositorySection = observer(function ProjectRepositorySecti
             {t("agent_git.repository.load_error")}
           </p>
         )}
-        {!isLoadingRepositories && !error && groups.length === 0 && (
+        {!isLoadingRepositories && !error && !nextCursor && groups.length === 0 && (
           <p className="px-3 py-2 text-caption-sm-regular text-tertiary">{t("agent_git.repository.empty")}</p>
         )}
         {groups.map((group) =>
@@ -240,12 +213,28 @@ export const ProjectRepositorySection = observer(function ProjectRepositorySecti
                   key={row.id}
                   row={row}
                   name={radioName}
-                  selectedId={value?.repository_id ?? null}
-                  onSelect={(selected) => onChange({ repository_id: selected.id })}
+                  selectedId={value ? selectionKey(value) : null}
+                  onSelect={(selected) => {
+                    setSelectedRow(selected);
+                    onChange({ account_id: selected.account_id, external_id: selected.external_id });
+                  }}
                 />
               ))}
             </div>
           ))
+        )}
+        {nextCursor && (
+          <div className="flex justify-center p-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              stretch="auto"
+              label={t("load_more")}
+              loading={isValidating}
+              onClick={() => void loadMore()}
+            />
+          </div>
         )}
       </div>
       {value === null && (
@@ -253,7 +242,7 @@ export const ProjectRepositorySection = observer(function ProjectRepositorySecti
           {t("agent_git.repository.none_warning")}
         </p>
       )}
-      {selectedRow && value && (
+      {selectedRow && value && selectionKey(value) === selectedRow.id && (
         <div className="flex flex-col gap-1">
           <label htmlFor={`${radioName}-base-ref`} className="text-caption-sm-medium text-secondary">
             {t("agent_git.repository.base_ref_label")}
@@ -264,9 +253,7 @@ export const ProjectRepositorySection = observer(function ProjectRepositorySecti
               id={`${radioName}-base-ref`}
               value={value.base_ref ?? ""}
               placeholder={selectedRow.default_branch}
-              onChange={(event) =>
-                onChange({ repository_id: value.repository_id, base_ref: event.target.value || undefined })
-              }
+              onChange={(event) => onChange({ ...value, base_ref: event.target.value || undefined })}
             />
           </div>
           <p className="text-caption-sm-regular text-tertiary">

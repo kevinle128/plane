@@ -25,6 +25,7 @@ from plane.db.models import (
     WorkspaceMember,
 )
 from plane.tests.agent_git_fixtures import (
+    repository_ref,
     client_for_user,
     make_catalog,
     make_workspace_user,
@@ -33,13 +34,19 @@ from plane.tests.agent_git_fixtures import (
 from plane.tests.agent_run_fixtures import create_run, make_project
 
 
+@pytest.fixture(autouse=True)
+def provider_serves_catalog(fake_http):
+    """Binding reads the repository from the provider; the fake serves the rows each test created."""
+    return fake_http
+
+
 def project_url(workspace, project, binding_id=None):
     base = f"/api/workspaces/{workspace.slug}/projects/{project.id}/repositories/"
     return f"{base}{binding_id}/" if binding_id else base
 
 
 def add(client, workspace, project, repository, **extra):
-    return client.post(project_url(workspace, project), {"repository_id": str(repository.id), **extra}, format="json")
+    return client.post(project_url(workspace, project), {**repository_ref(repository), **extra}, format="json")
 
 
 def project_with_member(workspace, user, identifier, role):
@@ -342,9 +349,13 @@ class TestAddRepository:
         self, session_client, workspace, project, repos, mock_celery
     ):
         missing = session_client.post(
-            project_url(workspace, project), {"repository_id": "00000000-0000-0000-0000-000000000000"}, format="json"
+            project_url(workspace, project),
+            {"account_id": "00000000-0000-0000-0000-000000000000", "external_id": "plane-mini/api"},
+            format="json",
         )
-        malformed = session_client.post(project_url(workspace, project), {"repository_id": "nope"}, format="json")
+        malformed = session_client.post(
+            project_url(workspace, project), {"account_id": "nope", "external_id": "plane-mini/api"}, format="json"
+        )
         empty = session_client.post(project_url(workspace, project), {}, format="json")
 
         assert (missing.status_code, malformed.status_code, empty.status_code) == (404, 400, 400)
@@ -495,13 +506,13 @@ class TestCatalogForProject:
         assert response.data["excluded_count"] == 2
 
     @pytest.mark.django_db
-    def test_exclusion_applies_before_pagination(
+    def test_load_more_after_a_page_with_only_bound_repositories(
         self, session_client, workspace, create_user, project, mock_celery, monkeypatch
     ):
-        from plane.app.views.agent import git as git_views
+        from plane.agent.git_providers import github
 
-        monkeypatch.setattr(git_views, "REPOSITORY_PAGE_SIZE", 2)
-        _, _, rows = make_catalog(workspace, create_user, repositories=[(i, f"plane-mini/r{i}") for i in range(1, 6)])
+        monkeypatch.setattr(github, "PAGE_SIZE", 2)
+        _, _, rows = make_catalog(workspace, create_user, repositories=[(i, f"plane-mini/r{i}") for i in range(1, 5)])
         add(session_client, workspace, project, rows[0])
         add(session_client, workspace, project, rows[1])
 
@@ -511,7 +522,8 @@ class TestCatalogForProject:
         )
 
         names = [row["full_name"] for row in first.data["results"] + second.data["results"]]
-        assert names == ["plane-mini/r3", "plane-mini/r4", "plane-mini/r5"]
+        assert first.data["results"] == []
+        assert names == ["plane-mini/r3", "plane-mini/r4"]
         assert second.data["next_cursor"] is None
         assert first.data["excluded_count"] == 2
 
@@ -615,3 +627,99 @@ class TestPrimaryBinding:
         run = create_run(session_client, run_setup)
 
         assert run.full_name == run_setup.binding.full_name
+
+
+@pytest.mark.contract
+@pytest.mark.django_db
+class TestLiveRepositorySelection:
+    @pytest.mark.parametrize("provider", ["github", "gitlab"])
+    def test_search_and_add_store_only_the_selected_repository(
+        self, provider, session_client, workspace, create_user, project, fake_http, mock_celery
+    ):
+        from types import SimpleNamespace
+
+        from plane.tests.agent_git_fakes import gitlab_json, json_response
+        from plane.tests.agent_git_fixtures import github_repository, github_search_page
+
+        host = "github.com" if provider == "github" else "git.example.com"
+        _, account, _ = make_catalog(workspace, create_user, provider=provider, host=host)
+        path = f"{account.login}/api"
+        if provider == "github":
+            item = github_repository(701, path)
+            other = github_repository(702, f"{account.login}/api-tools")
+            fake_http.add("GET", "/search/repositories", github_search_page(item, other))
+            fake_http.add("GET", f"/repos/{path}", json_response(200, item))
+        else:
+            path = f"{account.login}/tools/api"
+            item = gitlab_json(
+                SimpleNamespace(
+                    external_id="701",
+                    full_name=path,
+                    owner_login=f"{account.login}/tools",
+                    private=True,
+                    default_branch="main",
+                    clone_url=f"https://{host}/{path}.git",
+                    web_url=f"https://{host}/{path}",
+                )
+            )
+            other = {**item, "id": 702, "path_with_namespace": f"{account.login}/api-tools"}
+            fake_http.add("GET", f"/api/v4/groups/{account.external_id}/projects", json_response(200, [item, other]))
+            fake_http.add("GET", "/api/v4/projects/701", json_response(200, item))
+
+        listed = session_client.get(repositories_url(workspace.slug), {"search": "api"})
+
+        assert listed.status_code == 200, listed.data
+        first, _ = listed.data["results"]
+        assert first["full_name"] == path
+        assert not AgentGitRepository.objects.exists()
+        assert not ProjectRepositoryBinding.objects.exists()
+
+        added = session_client.post(
+            project_url(workspace, project), {key: first[key] for key in ("account_id", "external_id")}, format="json"
+        )
+
+        assert added.status_code == 201, added.data
+        row = AgentGitRepository.objects.get()
+        binding = ProjectRepositoryBinding.objects.get()
+        assert (row.account_id, row.external_id, row.full_name) == (account.id, "701", path)
+        assert (binding.account_id, binding.external_repository_id, binding.project_id) == (
+            account.id,
+            "701",
+            project.id,
+        )
+
+    @pytest.mark.parametrize("provider", ["github", "gitlab"])
+    def test_add_refuses_a_provider_response_outside_the_configured_scope(
+        self, provider, session_client, workspace, create_user, project, fake_http, mock_celery
+    ):
+        from plane.tests.agent_git_fakes import json_response
+        from plane.tests.agent_git_fixtures import github_repository
+
+        host = "github.com" if provider == "github" else "git.example.com"
+        _, account, _ = make_catalog(workspace, create_user, provider=provider, host=host)
+        if provider == "github":
+            external_id = f"{account.login}/api"
+            fake_http.add("GET", f"/repos/{external_id}", json_response(200, github_repository(701, "outside/api")))
+        else:
+            external_id = "701"
+            fake_http.add(
+                "GET",
+                "/api/v4/projects/701",
+                json_response(
+                    200,
+                    {
+                        "id": 701,
+                        "path_with_namespace": f"{account.login}-outside/api",
+                        "http_url_to_repo": f"https://{host}/outside/api.git",
+                    },
+                ),
+            )
+
+        response = session_client.post(
+            project_url(workspace, project), {"account_id": str(account.id), "external_id": external_id}, format="json"
+        )
+
+        assert response.status_code == 404, response.data
+        assert response.data["error"] == "repository_not_found"
+        assert not AgentGitRepository.objects.exists()
+        assert not ProjectRepositoryBinding.objects.exists()

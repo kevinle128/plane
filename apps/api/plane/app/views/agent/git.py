@@ -14,7 +14,6 @@ import uuid
 
 # Django imports
 from django.db import DatabaseError, transaction
-from django.db.models import Exists, OuterRef
 from django.http import Http404
 from django.utils import timezone
 
@@ -23,6 +22,7 @@ from rest_framework import status
 from rest_framework.response import Response
 
 # Module imports
+from plane.agent.git_providers import client_for, http
 from plane.agent.git_providers.base import ProviderError
 from plane.agent.services import git_connection, github_connection, gitlab_connection
 from plane.agent.services.branch_name import is_valid_ref_name
@@ -31,11 +31,9 @@ from plane.app.serializers.agent_git import (
     AgentGitAccountSerializer,
     AgentGitConnectionSerializer,
     AgentGitPolicySerializer,
-    AgentGitRepositorySerializer,
     AgentGithubDeviceAuthorizationSerializer,
 )
 from plane.app.views.base import BaseAPIView
-from plane.bgtasks.agent_git_catalog_task import refresh_agent_git_catalog
 from plane.db.models import (
     AgentGitAccount,
     AgentGitAccountState,
@@ -43,7 +41,6 @@ from plane.db.models import (
     AgentGitConnectionStatus,
     AgentGitPolicy,
     AgentGitProvider,
-    AgentGitRepository,
     AgentGithubDeviceAuthorizationKind,
     ProjectMember,
     ProjectRepositoryBinding,
@@ -53,7 +50,8 @@ from plane.db.models import (
 logger = logging.getLogger("plane.app.views.agent")
 
 
-REPOSITORY_PAGE_SIZE = 100
+LIVE_SEARCH_PAGE_SIZE = 20
+LIVE_SEARCH_BUDGET_SECONDS = 25
 
 
 def provider_error_response(error):
@@ -65,12 +63,6 @@ def require_provider(provider):
     if provider not in AgentGitProvider.values:
         raise Http404
     return provider
-
-
-def enqueue_catalog_refresh(connection_id):
-    # The task gets the connection ID only; it reads the token itself.
-    connection_id = str(connection_id)
-    transaction.on_commit(lambda: refresh_agent_git_catalog.delay(connection_id))
 
 
 class AgentGitConnectionsEndpoint(BaseAPIView):
@@ -145,7 +137,6 @@ class AgentGitConnectionEndpoint(BaseAPIView):
             )
         except ProviderError as error:
             return provider_error_response(error)
-        enqueue_catalog_refresh(connection.id)
         return Response(AgentGitConnectionSerializer(connection).data, status=status.HTTP_201_CREATED)
 
     @allow_permission([ROLE.ADMIN], level="WORKSPACE")
@@ -190,8 +181,6 @@ class AgentGithubAccountsSyncEndpoint(BaseAPIView):
             accounts = github_connection.sync_installations(connection, token)
         except ProviderError as error:
             return provider_error_response(error)
-        if any(account.state == AgentGitAccountState.ATTACHED for account in accounts):
-            enqueue_catalog_refresh(connection.id)
         return Response(AgentGitAccountSerializer(accounts, many=True).data, status=status.HTTP_200_OK)
 
 
@@ -217,7 +206,6 @@ class AgentGitAccountAttachEndpoint(BaseAPIView):
             account.attached_at = timezone.now()
             account.removed_at = None
             account.save(update_fields=["state", "attached_by", "attached_at", "removed_at", "updated_at"])
-            enqueue_catalog_refresh(account.connection_id)
         return Response(AgentGitAccountSerializer(account).data, status=status.HTTP_200_OK)
 
 
@@ -254,25 +242,23 @@ class AgentGitAccountDetailEndpoint(BaseAPIView):
 
 
 class AgentGitRepositoriesEndpoint(BaseAPIView):
-    """Repositories of attached accounts on connected connections (workspace Admins and Members).
+    """Live repository search over the attached accounts (workspace Admins and Members).
 
-    A repository may be in many projects. ``bound_projects`` lists only the
-    projects the caller is an active member of. ``exclude_project`` hides the
-    repositories that project already has and reports how many it hid.
+    Each request reads one provider page (at most ``LIVE_SEARCH_PAGE_SIZE`` repositories) that
+    matches ``search`` inside the group or installation of an attached account, and writes
+    nothing. A repository is stored only when it is added to a project. ``bound_projects`` lists
+    only the projects the caller is an active member of. ``exclude_project`` hides the
+    repositories that project already has and reports how many it has.
+
+    The cursor is ``<account id>:<provider cursor>``. Attached accounts are read in a fixed order:
+    the next cursor stays on the same account while it has more pages, then moves to the next one.
     """
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER], level="WORKSPACE")
     def get(self, request, slug):
         workspace = Workspace.objects.get(slug=slug)
-        queryset = AgentGitRepository.objects.filter(
-            workspace=workspace,
-            account__state=AgentGitAccountState.ATTACHED,
-            account__deleted_at__isnull=True,
-            account__connection__status=AgentGitConnectionStatus.CONNECTED,
-            account__connection__deleted_at__isnull=True,
-        ).select_related("account", "account__connection")
 
-        excluded_count = None
+        hidden, excluded_count = set(), None
         exclude_project = request.query_params.get("exclude_project")
         if exclude_project:
             try:
@@ -283,45 +269,75 @@ class AgentGitRepositoriesEndpoint(BaseAPIView):
                 workspace=workspace, project_id=exclude_project_id, member=request.user, is_active=True
             ).exists():
                 return Response({"error": "You don't have the required permissions."}, status=status.HTTP_403_FORBIDDEN)
-            in_project = ProjectRepositoryBinding.objects.filter(
-                project_id=exclude_project_id,
-                deleted_at__isnull=True,
-                provider=OuterRef("provider"),
-                host=OuterRef("account__connection__host"),
-                external_repository_id=OuterRef("external_id"),
-            )
-            queryset = queryset.annotate(in_project=Exists(in_project))
-            # Counted over the whole eligible catalog, not the page or the search.
-            excluded_count = queryset.filter(in_project=True).count()
-            queryset = queryset.filter(in_project=False)
+            bindings = ProjectRepositoryBinding.objects.filter(project_id=exclude_project_id, deleted_at__isnull=True)
+            hidden = {(b.provider, b.host, b.external_repository_id) for b in bindings}
+            excluded_count = len(hidden)
 
+        accounts = AgentGitAccount.objects.filter(
+            workspace=workspace,
+            state=AgentGitAccountState.ATTACHED,
+            connection__status=AgentGitConnectionStatus.CONNECTED,
+            connection__deleted_at__isnull=True,
+        )
         provider = request.query_params.get("provider")
         if provider:
-            queryset = queryset.filter(provider=provider)
-        owner = request.query_params.get("owner")
-        if owner:
-            queryset = queryset.filter(owner_login=owner)
-        search = (request.query_params.get("search") or "").strip()
-        if search:
-            queryset = queryset.filter(full_name__icontains=search)
-        try:
-            offset = max(int(request.query_params.get("cursor") or 0), 0)
-        except ValueError:
-            return Response({"error": "invalid_cursor"}, status=status.HTTP_400_BAD_REQUEST)
-        rows = list(
-            queryset.order_by("provider", "owner_login", "full_name")[offset : offset + REPOSITORY_PAGE_SIZE + 1]
-        )
-        next_cursor = str(offset + REPOSITORY_PAGE_SIZE) if len(rows) > REPOSITORY_PAGE_SIZE else None
-        rows = rows[:REPOSITORY_PAGE_SIZE]
-        results = AgentGitRepositorySerializer(rows, many=True).data
+            accounts = accounts.filter(provider=provider)
+        accounts = list(accounts.select_related("connection").order_by("provider", "id"))
+
+        position, provider_cursor = 0, None
+        cursor = request.query_params.get("cursor")
+        if cursor:
+            account_id, _, provider_cursor = cursor.partition(":")
+            try:
+                position = [str(account.id) for account in accounts].index(str(uuid.UUID(account_id)))
+            except ValueError:
+                return Response({"error": "invalid_cursor"}, status=status.HTTP_400_BAD_REQUEST)
+
+        infos, next_cursor, account = [], None, None
+        if accounts:
+            account = accounts[position]
+            search = (request.query_params.get("search") or "").strip()
+            try:
+                deadline = http.new_deadline(LIVE_SEARCH_BUDGET_SECONDS)
+                page = client_for(account, deadline).search_repositories(
+                    account, search, provider_cursor or None, deadline=deadline
+                )
+            except ProviderError as error:
+                return provider_error_response(error)
+            infos = page.repositories[:LIVE_SEARCH_PAGE_SIZE]
+            if page.next_cursor:
+                next_cursor = f"{account.id}:{page.next_cursor}"
+            elif position + 1 < len(accounts):
+                next_cursor = f"{accounts[position + 1].id}:"
+
+        host = account.connection.host if account else ""
+        infos = [info for info in infos if (account.provider, host, info.external_id) not in hidden]
         projects_by_repository = git_connection.visible_projects_by_repository(
-            request.user, workspace, external_repository_ids={row.external_id for row in rows}
+            request.user, workspace, external_repository_ids={info.external_id for info in infos}
         )
-        for row, item in zip(rows, results):
-            key = (row.provider, row.account.connection.host, row.external_id)
-            item["bound_projects"] = projects_by_repository.get(key, [])
-            # A repository without a usable default branch cannot be bound.
-            item["available"] = is_valid_ref_name(row.default_branch)
+        results = []
+        for info in infos:
+            # GitHub reads by owner/name. Bindings still store the stable numeric ID.
+            locator = info.full_name if account.provider == AgentGitProvider.GITHUB else info.external_id
+            results.append(
+                {
+                    "id": f"{account.id}:{locator}",
+                    "provider": account.provider,
+                    "host": host,
+                    "account_id": str(account.id),
+                    "account_login": account.login,
+                    "account_type": account.account_type,
+                    "external_id": locator,
+                    "full_name": info.full_name,
+                    "owner_login": info.owner_login,
+                    "private": info.private,
+                    "default_branch": info.default_branch,
+                    "web_url": info.web_url,
+                    "bound_projects": projects_by_repository.get((account.provider, host, info.external_id), []),
+                    # A repository without a usable default branch cannot be bound.
+                    "available": is_valid_ref_name(info.default_branch),
+                }
+            )
         body = {"results": results, "next_cursor": next_cursor}
         if excluded_count is not None:
             body["excluded_count"] = excluded_count

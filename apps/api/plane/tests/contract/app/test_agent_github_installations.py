@@ -5,8 +5,7 @@
 import pytest
 from rest_framework import status
 
-from plane.bgtasks.agent_git_catalog_task import refresh_catalog
-from plane.db.models import AgentGitAccount, AgentGitConnection
+from plane.db.models import AgentGitAccount, AgentGitConnection, AgentGitRepository
 from plane.tests.agent_git_fakes import json_response
 from plane.tests.agent_git_fixtures import (
     GITHUB_ACCESS_TOKEN,
@@ -18,9 +17,8 @@ from plane.tests.agent_git_fixtures import (
     github_device_code_response,
     github_error_response,
     github_installation,
-    github_installation_repositories_path,
     github_installations_response,
-    github_repositories_page,
+    github_search_page,
     github_repository,
     repositories_url,
 )
@@ -195,46 +193,31 @@ class TestInstallationSync:
 class TestInstallationAttach:
     @pytest.mark.django_db
     def test_candidate_installation_adds_no_repository(self, session_client, workspace, fake_http, github_app_env):
-        connection = connected_with(session_client, workspace, fake_http, github_installation(111, "plane-mini"))
+        connected_with(session_client, workspace, fake_http, github_installation(111, "plane-mini"))
 
-        refresh_catalog(connection.id)
-
-        assert fake_http.count("GET", github_installation_repositories_path()) == 0
+        assert fake_http.count("GET", "api.github.com/search/repositories") == 0
         assert session_client.get(repositories_url(workspace.slug)).data["results"] == []
 
     @pytest.mark.django_db
-    def test_attach_enqueues_catalog_with_ids_only_and_lists_repositories(
-        self,
-        session_client,
-        member_client,
-        workspace,
-        fake_http,
-        github_app_env,
-        mock_celery,
-        django_capture_on_commit_callbacks,
+    def test_attach_stores_nothing_and_a_search_lists_the_installation_live(
+        self, session_client, member_client, workspace, fake_http, github_app_env, mock_celery
     ):
-        connection = connected_with(session_client, workspace, fake_http, github_installation(111, "plane-mini"))
+        connected_with(session_client, workspace, fake_http, github_installation(111, "plane-mini"))
         account = AgentGitAccount.objects.get(workspace=workspace)
         fake_http.add(
             "GET",
-            github_installation_repositories_path(),
-            github_repositories_page(
+            "api.github.com/search/repositories",
+            github_search_page(
                 github_repository(501, "plane-mini/api"), github_repository(502, "plane-mini/web", private=False)
             ),
         )
 
-        with django_capture_on_commit_callbacks(execute=True):
-            response = attach(session_client, workspace.slug, account.id)
+        response = attach(session_client, workspace.slug, account.id)
 
         assert response.status_code == status.HTTP_200_OK
         assert response.data["state"] == "attached"
         assert response.data["attached_by"] is not None
-        delay_args = [call.args for call in mock_celery.call_args_list]
-        assert (str(connection.id),) in delay_args
-        for args in delay_args:
-            for value in args:
-                assert GITHUB_ACCESS_TOKEN not in str(value)
-        refresh_catalog(connection.id)
+        assert mock_celery.call_count == 0
         listed = member_client.get(repositories_url(workspace.slug))
         assert listed.status_code == status.HTTP_200_OK
         rows = {row["full_name"]: row for row in listed.data["results"]}
@@ -245,6 +228,7 @@ class TestInstallationAttach:
         assert rows["plane-mini/api"]["account_login"] == "plane-mini"
         assert rows["plane-mini/api"]["default_branch"] == "main"
         assert "clone_url" not in rows["plane-mini/api"]
+        assert AgentGitRepository.objects.count() == 0
 
     @pytest.mark.django_db
     def test_member_cannot_attach_or_sync(self, session_client, member_client, workspace, fake_http, github_app_env):
@@ -305,15 +289,9 @@ class TestInstallationRemoval:
         target = AgentGitAccount.objects.get(connection=connection, external_id="111")
         fake_http.add(
             "GET",
-            github_installation_repositories_path(111),
-            github_repositories_page(github_repository(501, "plane-mini/api")),
+            "api.github.com/search/repositories",
+            github_search_page(github_repository(601, "kevinle128/notes")),
         )
-        fake_http.add(
-            "GET",
-            github_installation_repositories_path(222),
-            github_repositories_page(github_repository(601, "kevinle128/notes")),
-        )
-        refresh_catalog(connection.id)
 
         response = session_client.delete(accounts_url(workspace.slug, account_id=target.id))
 

@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { observer } from "mobx-react";
 import useSWR, { mutate } from "swr";
 import { AnchorButton } from "@makeplane/propel/components/anchor-button";
@@ -91,7 +91,7 @@ function AccountRow(props: {
   );
 }
 
-/** Installations of the GitHub connection: attach candidates, connect an organisation, refresh. */
+/** Installations of the GitHub connection: attach candidates and connect an organisation. */
 export const GitAccountsList = observer(function GitAccountsList({ workspaceSlug, connection, canEdit }: Props) {
   const { t } = useTranslation();
   const { fetchAccounts, getAccounts, syncGithubAccounts, attachAccount, removeAccount } = useAgentGit();
@@ -99,9 +99,14 @@ export const GitAccountsList = observer(function GitAccountsList({ workspaceSlug
   const [removeTarget, setRemoveTarget] = useState<TAgentGitAccount | null>(null);
   const [isRemoving, setIsRemoving] = useState(false);
   const [lastRemoval, setLastRemoval] = useState<TAgentGitAccountRemoval | null>(null);
-  useSWR(`AGENT_GIT_ACCOUNTS_${workspaceSlug}_${connection.provider}`, () =>
-    fetchAccounts(workspaceSlug, connection.provider)
-  );
+  const discoverInstallations = useRef(false);
+  useSWR(`AGENT_GIT_ACCOUNTS_${workspaceSlug}_${connection.provider}`, () => {
+    if (canEdit && connection.provider === "github" && discoverInstallations.current) {
+      discoverInstallations.current = false;
+      return syncGithubAccounts(workspaceSlug);
+    }
+    return fetchAccounts(workspaceSlug, connection.provider);
+  });
   // Removed installations are not offered; they stay removed until an admin attaches them again.
   const accounts = (getAccounts(workspaceSlug, connection.provider) ?? []).filter(
     (account) => account.state !== "detached"
@@ -126,7 +131,6 @@ export const GitAccountsList = observer(function GitAccountsList({ workspaceSlug
     }
   };
 
-  const handleRefresh = () => run(() => syncGithubAccounts(workspaceSlug), t("agent_git.accounts.synced"));
   const handleAttach = (account: TAgentGitAccount) =>
     void run(
       () => attachAccount(workspaceSlug, connection.provider, account.id),
@@ -164,31 +168,19 @@ export const GitAccountsList = observer(function GitAccountsList({ workspaceSlug
         <h4 id="agent-git-accounts-title" className="flex-1 text-body-sm-semibold text-primary">
           {t("agent_git.accounts.title")}
         </h4>
-        {canEdit && connection.provider === "github" && (
-          <>
-            <Button
-              variant="tertiary"
-              size="sm"
-              stretch="auto"
-              label={t("agent_git.accounts.refresh")}
-              loading={isBusy}
-              onClick={() => void handleRefresh()}
-            />
-            {connection.install_url && (
-              <AnchorButton
-                variant="secondary"
-                size="sm"
-                href={connection.install_url}
-                external
-                label={t("agent_git.accounts.connect_organization")}
-              />
-            )}
-          </>
+        {canEdit && connection.provider === "github" && connection.install_url && (
+          <AnchorButton
+            variant="secondary"
+            size="sm"
+            href={connection.install_url}
+            external
+            label={t("agent_git.accounts.connect_organization")}
+            onClick={() => {
+              discoverInstallations.current = true;
+            }}
+          />
         )}
       </div>
-      {canEdit && connection.provider === "github" && (
-        <p className="text-caption-sm-regular text-tertiary">{t("agent_git.accounts.connect_organization_hint")}</p>
-      )}
       {lastRemoval && (
         <div
           role="status"

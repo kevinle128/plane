@@ -64,7 +64,7 @@ def test_one_group_projects_page(client):
     group = client.get(f"groups/{quote(GROUP, safe='')}")
     assert group.status_code == 200
 
-    page = client.list_repositories(SimpleNamespace(external_id=str(group.json()["id"])))
+    page = client.search_repositories(SimpleNamespace(external_id=str(group.json()["id"])), "")
 
     print(f"projects on the first page: {len(page.repositories)}")
     host = urlsplit(BASE_URL).hostname

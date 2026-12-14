@@ -12,7 +12,6 @@ import type {
   TAgentGitDisconnectResult,
   TAgentGitPolicy,
   TAgentGitProvider,
-  TAgentGitRepository,
   TAgentGitlabConnectInput,
   TAgentGithubDeviceAuthorization,
   TAgentGithubDeviceAuthorizationKind,
@@ -35,9 +34,6 @@ export interface IAgentGitStore {
   ) => Promise<TAgentGitAccountRemoval>;
   disconnect: (workspaceSlug: string, provider: TAgentGitProvider) => Promise<TAgentGitDisconnectResult>;
   connectGitlab: (workspaceSlug: string, data: TAgentGitlabConnectInput) => Promise<TAgentGitConnection>;
-  /** Every catalog row the caller can bind, keyed by workspace slug. */
-  repositoriesByWorkspace: Record<string, TAgentGitRepository[]>;
-  fetchRepositories: (workspaceSlug: string) => Promise<TAgentGitRepository[]>;
   /** Change-request policy keyed by workspace slug, then provider. */
   policiesByWorkspace: Record<string, Partial<Record<TAgentGitProvider, TAgentGitPolicy>>>;
   getPolicy: (workspaceSlug: string, provider: TAgentGitProvider) => TAgentGitPolicy | undefined;
@@ -67,7 +63,6 @@ export interface IAgentGitStore {
 export class AgentGitStore implements IAgentGitStore {
   connectionsByWorkspace: Record<string, Partial<Record<TAgentGitProvider, TAgentGitConnection>>> = {};
   accountsByWorkspace: Record<string, Partial<Record<TAgentGitProvider, TAgentGitAccount[]>>> = {};
-  repositoriesByWorkspace: Record<string, TAgentGitRepository[]> = {};
   policiesByWorkspace: Record<string, Partial<Record<TAgentGitProvider, TAgentGitPolicy>>> = {};
   service: AgentGitService;
 
@@ -75,11 +70,9 @@ export class AgentGitStore implements IAgentGitStore {
     makeObservable(this, {
       connectionsByWorkspace: observable,
       accountsByWorkspace: observable,
-      repositoriesByWorkspace: observable,
       policiesByWorkspace: observable,
       fetchPolicy: action,
       updatePolicy: action,
-      fetchRepositories: action,
       fetchConnections: action,
       disconnect: action,
       connectGitlab: action,
@@ -142,14 +135,6 @@ export class AgentGitStore implements IAgentGitStore {
       };
     });
     return result;
-  };
-
-  fetchRepositories = async (workspaceSlug: string) => {
-    const { results: rows } = await this.service.listAllRepositories(workspaceSlug);
-    runInAction(() => {
-      this.repositoriesByWorkspace[workspaceSlug] = rows;
-    });
-    return rows;
   };
 
   getPolicy = (workspaceSlug: string, provider: TAgentGitProvider) =>

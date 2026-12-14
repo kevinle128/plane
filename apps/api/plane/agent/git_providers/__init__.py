@@ -5,20 +5,28 @@
 """Provider clients. ``client_for`` is the only place that branches on the provider."""
 
 
-def client_for(connection):
-    """Return the provider client for a usable connection.
+def client_for(account, deadline=None):
+    """Build a client without changing the stored connection."""
+    from django.utils import timezone
 
-    Raises ``ProviderError`` when the connection has no usable token
-    (disconnected, reconnect required, or the token cannot be decrypted).
-    """
+    from plane.agent.git_providers.base import ProviderError
+    from plane.agent.services import git_connection
+
+    connection = account.connection
     if connection.provider == "github":
         from plane.agent.git_providers.github import GithubClient
         from plane.agent.services import github_connection
 
-        return GithubClient(connection, github_connection.usable_token(connection.id))
+        if not github_connection.connected_admin_is_active(connection):
+            raise ProviderError("provider_reconnect_required", "github", "connected_admin_lost", http_status=409)
+        return GithubClient(connection, github_connection.installation_token(account, deadline))
     if connection.provider == "gitlab":
         from plane.agent.git_providers.gitlab import GitlabClient
-        from plane.agent.services import gitlab_connection
 
-        return GitlabClient(connection, gitlab_connection.usable_token(connection.id))
+        token = git_connection.decrypt_secret(connection.access_token)
+        if not token:
+            raise ProviderError("provider_reconnect_required", "gitlab", "token_decrypt_failed", http_status=409)
+        if connection.token_expires_at and connection.token_expires_at <= timezone.now():
+            raise ProviderError("gitlab_token_invalid", "gitlab", http_status=409)
+        return GitlabClient(connection, token)
     raise ValueError(f"Unsupported Git provider: {connection.provider}")

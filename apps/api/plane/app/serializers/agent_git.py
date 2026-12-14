@@ -20,7 +20,6 @@ from plane.db.models import (
     AgentGitConnection,
     AgentGitPolicy,
     AgentGitProvider,
-    AgentGitRepository,
     AgentGithubDeviceAuthorization,
 )
 
@@ -110,35 +109,6 @@ class AgentGitAccountSerializer(BaseSerializer):
             "attached_by",
             "attached_at",
             "removed_at",
-            "catalog_refreshed_at",
-            "catalog_error",
-        ]
-        read_only_fields = fields
-
-
-class AgentGitRepositorySerializer(BaseSerializer):
-    """A catalog row as the repository picker sees it."""
-
-    account_id = serializers.UUIDField(read_only=True)
-    account_login = serializers.CharField(source="account.login", read_only=True)
-    account_type = serializers.CharField(source="account.account_type", read_only=True)
-    host = serializers.CharField(source="account.connection.host", read_only=True)
-
-    class Meta:
-        model = AgentGitRepository
-        fields = [
-            "id",
-            "provider",
-            "host",
-            "account_id",
-            "account_login",
-            "account_type",
-            "external_id",
-            "full_name",
-            "owner_login",
-            "private",
-            "default_branch",
-            "web_url",
         ]
         read_only_fields = fields
 

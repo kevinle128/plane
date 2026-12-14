@@ -13,6 +13,7 @@ from plane.db.models import AgentGitAccount, AgentGitConnection, ProjectReposito
 from plane.license.utils.encryption import decrypt_data
 from plane.tests.agent_git_fakes import json_response, text_response
 from plane.tests.agent_git_fixtures import (
+    repository_ref,
     GITLAB_BASE_URL,
     GITLAB_TOKEN,
     add_gitlab_connect_routes,
@@ -534,7 +535,7 @@ class TestGitlabReconnect:
         )
         created = session_client.post(
             projects_url(workspace.slug),
-            project_payload("Old", "OLD", {"repository_id": str(repository.id)}),
+            project_payload("Old", "OLD", {**repository_ref(repository)}),
             format="json",
         )
         assert created.status_code == status.HTTP_201_CREATED, created.data
