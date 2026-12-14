@@ -323,14 +323,16 @@ def create_plane_task(
         body["target_date"] = target_date
     if parent_key:
         body["parent"] = _by_key(api, workspace_slug, parent_key)["id"]
+    # Read the project before the write: a failure here must not leave a created task behind.
+    project = api.get(f"{project_path}/")
     module_path = None
     if module_id:
+        if not project["module_view"]:
+            raise ToolError("Modules are not enabled for this project; create the task without a module.")
         # Reading the module first makes a module of another project, or an archived one, create nothing.
         module_path = f"{project_path}/modules/{uuid_segment(module_id)}"
         api.get(f"{module_path}/")
 
-    # Read the project before the write: a failure here must not leave a created task behind.
-    project = api.get(f"{project_path}/")
     created = api.post(f"{project_path}/work-items/", body, {"default_assignee": "false"})
     key = f"{project['identifier']}-{created['sequence_id']}"
     if module_path:

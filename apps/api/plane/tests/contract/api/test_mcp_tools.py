@@ -540,6 +540,10 @@ class TestGetPlaneTaskModules:
 
 @pytest.mark.contract
 class TestCreatePlaneTaskModule:
+    @pytest.fixture(autouse=True)
+    def modules_enabled(self, project):
+        enable_modules(project)
+
     def create(self, workspace, project, **extra):
         return call_tool(
             "create_plane_task",
@@ -576,6 +580,14 @@ class TestCreatePlaneTaskModule:
 
         assert NO_ACCESS_MESSAGE in error_text(self.create(workspace, project, module_id=str(module.id)))
         assert Issue.objects.filter(project=project).count() == 0
+
+    def test_a_project_without_modules_enabled_creates_nothing(self, mcp_env, workspace, project, states, labels):
+        Project.objects.filter(pk=project.pk).update(module_view=False)
+        module = Module.objects.create(name="Wallet", project=project, workspace=workspace)
+
+        assert "Modules are not enabled" in error_text(self.create(workspace, project, module_id=str(module.id)))
+        assert Issue.objects.filter(project=project).count() == 0
+        assert ModuleIssue.objects.filter(module=module).count() == 0
 
     def test_an_invalid_module_id_creates_nothing(self, mcp_env, workspace, project, states, labels):
         assert "not a valid id" in error_text(self.create(workspace, project, module_id="not-a-uuid"))
