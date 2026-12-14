@@ -369,6 +369,34 @@ class TestCreatePlaneTask:
         assert issue_activity.delay.call_args.kwargs["type"] == "issue.activity.created"
         model_activity.delay.assert_called_once()
 
+    @pytest.mark.parametrize(
+        "remote, matches",
+        [
+            ("https://alice:example@github.com/Plane-Mini/API.git/", True),
+            (REMOTE, True),
+            ("github.com/plane-mini/api", True),
+            ("github.com/plane-mini/other", False),
+            ("invalid", False),
+            (None, False),
+        ],
+    )
+    def test_repository_selection(self, mcp_env, workspace, project, states, labels, activity_tasks, remote, matches):
+        result = structured(self.create(workspace, project, **({"repository": remote} if remote is not None else {})))
+        issue = Issue.objects.get(pk=result["id"])
+        if matches:
+            assert issue.repository_binding == ProjectRepositoryBinding.objects.get(project=project)
+        else:
+            assert issue.repository_binding_id is None
+        assert result["warnings"] == (
+            ["No repository bound to this project matches the supplied remote."] if remote and not matches else []
+        )
+
+        read = structured(call_tool("get_plane_task", {"key": result["key"], "workspace_slug": workspace.slug}))
+        if matches:
+            assert read["repository"] == "plane-mini/api"
+        else:
+            assert "repository" not in read
+
     def test_a_missing_label_gives_a_warning_and_the_task_is_still_created(
         self, mcp_env, workspace, project, states, activity_tasks
     ):

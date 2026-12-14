@@ -4,6 +4,7 @@
  * See the LICENSE file for details.
  */
 
+import type { TProjectRepository } from "../agent/git";
 import type { TIssuePriorities } from "../issues";
 import type { TStateGroups } from "../state";
 import type { TIssuePublicComment } from "./activity/issue_comment";
@@ -62,6 +63,8 @@ export type TBaseIssue = {
   parent_id: string | null;
   cycle_id: string | null;
   module_ids: string[] | null;
+  repository_binding?: string | null;
+  repository_detail?: Pick<TProjectRepository, "full_name" | "provider"> | null;
   type_id: string | null;
 
   created_at: string;

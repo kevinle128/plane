@@ -8,7 +8,7 @@ from uuid import uuid4
 # Django imports
 from django.conf import settings
 from django.contrib.postgres.fields import ArrayField
-from django.core.exceptions import ValidationError
+from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models, transaction, connection
 from django.utils import timezone
@@ -102,7 +102,7 @@ class IssueManager(SoftDeletionManager):
 
 
 class Issue(ChangeTrackerMixin, ProjectBaseModel):
-    TRACKED_FIELDS = ["state_id"]
+    TRACKED_FIELDS = ["state_id", "project_id"]
 
     PRIORITY_CHOICES = (
         ("urgent", "Urgent"),
@@ -124,6 +124,9 @@ class Issue(ChangeTrackerMixin, ProjectBaseModel):
         null=True,
         blank=True,
         related_name="state_issue",
+    )
+    repository_binding = models.ForeignKey(
+        "db.ProjectRepositoryBinding", on_delete=models.SET_NULL, null=True, blank=True
     )
     point = models.IntegerField(validators=[MinValueValidator(0), MaxValueValidator(12)], null=True, blank=True)
     estimate_point = models.ForeignKey(
@@ -177,7 +180,25 @@ class Issue(ChangeTrackerMixin, ProjectBaseModel):
         db_table = "issues"
         ordering = ("-created_at",)
 
+    def clean(self):
+        super().clean()
+        try:
+            binding = self.repository_binding
+        except ObjectDoesNotExist:
+            return  # The foreign key field reports a missing binding.
+        if binding and (binding.project_id != self.project_id or binding.deleted_at):
+            raise ValidationError({"repository_binding": "Select a repository bound to this project."})
+
     def save(self, *args, **kwargs):
+        update_fields = kwargs.get("update_fields")
+        if (
+            not self._state.adding
+            and self.has_changed("project_id")
+            and (update_fields is None or {"project", "project_id"}.intersection(update_fields))
+        ):
+            self.repository_binding = None
+            if update_fields is not None:
+                kwargs["update_fields"] = set(update_fields) | {"repository_binding"}
         self._ensure_default_state()
         kwargs = self._sync_completed_at(kwargs)
 

@@ -52,6 +52,14 @@ class TestSkillFiles:
 
         assert "list_plane_modules" in text and "module_id" in text
 
+    def test_new_task_skill_previews_and_passes_the_repository(self):
+        text = skills.SKILLS["new-plane-task"].text
+        preview, create = text.split("**Preview.**", 1)[1].split("**Create.**", 1)
+        assert "repository" in preview
+        assert "credentials" in preview
+        assert "`repository`" in create
+        assert "`git remote get-url origin`" in create
+
 
 @pytest.mark.unit
 class TestServerSurface:

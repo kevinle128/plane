@@ -27,6 +27,7 @@ from plane.db.models import (
     User,
     EstimatePoint,
 )
+from plane.utils.issue_repository import IssueRepositoryMixin
 from plane.utils.content_validator import (
     validate_html_content,
     validate_binary_data,
@@ -43,7 +44,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
 
 
-class IssueSerializer(BaseSerializer):
+class IssueSerializer(IssueRepositoryMixin, BaseSerializer):
     """
     Comprehensive work item serializer with full relationship management.
 

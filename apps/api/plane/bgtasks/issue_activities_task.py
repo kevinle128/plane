@@ -4,6 +4,7 @@
 
 # Python imports
 import json
+from uuid import UUID
 
 
 # Third Party imports
@@ -28,6 +29,7 @@ from plane.db.models import (
     Label,
     Module,
     Project,
+    ProjectRepositoryBinding,
     State,
     User,
     EstimatePoint,
@@ -193,6 +195,46 @@ def track_priority(
                 epoch=epoch,
             )
         )
+
+
+def track_repository(
+    requested_data,
+    current_instance,
+    issue_id,
+    project_id,
+    workspace_id,
+    actor_id,
+    issue_activities,
+    epoch,
+):
+    # The serializer clears the binding for an empty string, so anything that is not a UUID means none.
+    old_raw = current_instance.get("repository_binding")
+    requested_raw = requested_data.get("repository_binding")
+    old_id = str(UUID(str(old_raw))) if old_raw and is_valid_uuid(str(old_raw)) else None
+    new_id = str(UUID(str(requested_raw))) if requested_raw and is_valid_uuid(str(requested_raw)) else None
+    if old_id == new_id:
+        return
+    new_name = (
+        ProjectRepositoryBinding.all_objects.filter(pk=new_id, project_id=project_id)
+        .values_list("full_name", flat=True)
+        .first()
+        if new_id
+        else None
+    )
+    issue_activities.append(
+        IssueActivity(
+            issue_id=issue_id,
+            actor_id=actor_id,
+            verb="updated",
+            old_value=(current_instance.get("repository_detail") or {}).get("full_name"),
+            new_value=new_name,
+            field="repository_binding",
+            project_id=project_id,
+            workspace_id=workspace_id,
+            comment="updated the repository" if new_id else "removed the repository",
+            epoch=epoch,
+        )
+    )
 
 
 # Track changes in state of the issue
@@ -637,6 +679,7 @@ def update_issue_activity(
         "name": track_name,
         "parent_id": track_parent,
         "priority": track_priority,
+        "repository_binding": track_repository,
         "state_id": track_state,
         "description_html": track_description,
         "target_date": track_target_date,

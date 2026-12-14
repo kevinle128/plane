@@ -4,14 +4,17 @@
  * See the LICENSE file for details.
  */
 
+import { GitBranchOutline } from "@makeplane/propel/icons";
 import { observer } from "mobx-react";
 // helpers
+import { useTranslation } from "@plane/i18n";
 import { getValidKeysFromObject } from "@plane/utils";
 // hooks
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useTimeLineRelationOptions } from "@/components/relations";
 // local components
 import {
+  IssueActivityBlockComponent,
   IssueDefaultActivity,
   IssueNameActivity,
   IssueDescriptionActivity,
@@ -50,7 +53,9 @@ export const IssueActivityItem = observer(function IssueActivityItem(props: TIss
 
   const componentDefaultProps = { activityId, ends };
 
-  const activityField = getActivityById(activityId)?.field;
+  const { t } = useTranslation();
+  const activity = getActivityById(activityId);
+  const activityField = activity?.field;
   switch (activityField) {
     case null: // default issue creation
       return <IssueDefaultActivity {...componentDefaultProps} />;
@@ -78,6 +83,19 @@ export const IssueActivityItem = observer(function IssueActivityItem(props: TIss
       return <IssueTargetDateActivity {...componentDefaultProps} showIssue={false} />;
     case "cycles":
       return <IssueCycleActivity {...componentDefaultProps} />;
+    case "repository_binding":
+      return (
+        <IssueActivityBlockComponent
+          {...componentDefaultProps}
+          icon={<GitBranchOutline className="size-3.5 text-secondary" aria-hidden="true" />}
+        >
+          <span>
+            {activity?.new_value
+              ? t("common.repository_changed", { repository: activity.new_value })
+              : t("common.repository_removed")}
+          </span>
+        </IssueActivityBlockComponent>
+      );
     case "modules":
       return <IssueModuleActivity {...componentDefaultProps} />;
     case "labels":

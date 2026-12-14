@@ -44,15 +44,29 @@ for _skill in skills.SKILLS.values():
 
 def strip_remote_credentials(remote: str) -> str:
     """Drop the user and password of a URL remote, so a token in it never reaches Plane or its logs."""
-    remote = remote.strip()
-    if "://" not in remote:
-        return remote
+    # Query and fragment are not part of a repository locator, and may hold a token.
+    remote = re.split(r"[?#]", remote.strip(), maxsplit=1)[0]
+    # Git remote helpers take "<transport>::<address>"; only the address locates the repository.
+    remote = re.sub(r"^[a-zA-Z][a-zA-Z0-9+.-]*::", "", remote)
+    # A remote with inner whitespace (a "git remote -v" line, for example) cannot be parsed safely.
+    if any(char.isspace() for char in remote):
+        raise ToolError("The repository remote is not valid.")
+    if not re.match(r"^(?:[a-zA-Z][a-zA-Z0-9+.-]*:)?//", remote):
+        # Schemeless remote: the user info ends at the last "@" before the first "/".
+        stripped = re.sub(r"^[^/]+@", "", remote)
+        # An "@" left after a "/" may still hold user info that cannot be told apart from the path.
+        if stripped.startswith("/") or "@" in stripped:
+            raise ToolError("The repository remote is not valid.")
+        return stripped
     try:
         parts = urlsplit(remote)
         host = parts.hostname or ""
         netloc = f"{host}:{parts.port}" if parts.port else host
     except ValueError:
         raise ToolError("The repository remote is not valid.") from None
+    # Without a host (as in "https:///user:SECRET@host/r"), the user info would stay in the path.
+    if not host or "@" in parts.path:
+        raise ToolError("The repository remote is not valid.")
     # Query and fragment are not part of a repository locator.
     return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
 
@@ -227,7 +241,9 @@ def get_plane_task(ctx: Context, key: str, workspace_slug: str) -> dict[str, Any
     label_names = {label["id"]: label["name"] for label in project_labels}
     state_name, state_group = _state(task)
     task_key = key.upper()
+    repository = task.get("repository_detail")
     return {
+        **({"repository": repository["full_name"]} if repository else {}),
         "key": task_key,
         "id": task["id"],
         "title": task["name"],
@@ -297,9 +313,11 @@ def create_plane_task(
     parent_key: str | None = None,
     target_date: str | None = None,
     module_id: str | None = None,
+    repository: str | None = None,
 ) -> dict[str, Any]:
     """Create a Plane task. `description` is Markdown with the template headings from the new-plane-task skill.
 
+    Give `repository` as a git remote URL or host/path to select a repository bound to the project.
     The task is left unassigned. Give `module_id` (from list_plane_modules) to add it to a module. Returns its
     key, id and link, and warnings (for example a missing type label, or a module that could not be set).
     """
@@ -332,6 +350,29 @@ def create_plane_task(
         # Reading the module first makes a module of another project, or an archived one, create nothing.
         module_path = f"{project_path}/modules/{uuid_segment(module_id)}"
         api.get(f"{module_path}/")
+
+    if repository is not None:
+        try:
+            remote = strip_remote_credentials(repository)
+        except ToolError:
+            remote = ""
+        matches = (
+            api.get("/api/v1/users/me/repository-projects/", {"remote": remote, "include_binding": "true"})
+            if remote
+            else []
+        )
+        binding = next(
+            (
+                match.get("repository_binding")
+                for match in matches
+                if match["project_id"] == uuid_segment(project_id) and match["workspace_slug"] == workspace_slug
+            ),
+            None,
+        )
+        if binding:
+            body["repository_binding"] = binding
+        else:
+            warnings.append("No repository bound to this project matches the supplied remote.")
 
     created = api.post(f"{project_path}/work-items/", body, {"default_assignee": "false"})
     key = f"{project['identifier']}-{created['sequence_id']}"

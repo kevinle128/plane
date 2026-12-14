@@ -69,6 +69,7 @@ from plane.utils.grouper import (
     issue_queryset_grouper,
 )
 from plane.utils.host import base_host
+from plane.utils.issue_repository import repository_detail_expression
 from plane.utils.serializers import writable_data
 from plane.utils.issue_filters import issue_filters
 from plane.utils.order_queryset import order_issue_queryset
@@ -116,9 +117,9 @@ class IssueListEndpoint(BaseAPIView):
 
         # Add select_related, prefetch_related if fields or expand is not None
         if self.fields or self.expand:
-            issue_queryset = issue_queryset.select_related("workspace", "project", "state", "parent").prefetch_related(
-                "assignees", "labels", "issue_module__module"
-            )
+            issue_queryset = issue_queryset.select_related(
+                "workspace", "project", "state", "parent", "repository_binding"
+            ).prefetch_related("assignees", "labels", "issue_module__module")
 
         # Add annotations
         issue_queryset = (
@@ -188,6 +189,7 @@ class IssueListEndpoint(BaseAPIView):
                 "parent_id",
                 "cycle_id",
                 "module_ids",
+                "repository_binding",
                 "label_ids",
                 "assignee_ids",
                 "sub_issues_count",
@@ -200,6 +202,7 @@ class IssueListEndpoint(BaseAPIView):
                 "is_draft",
                 "archived_at",
                 "deleted_at",
+                repository_detail=repository_detail_expression(),
             )
             datetime_fields = ["created_at", "updated_at"]
             issues = user_timezone_converter(issues, datetime_fields, request.user.user_timezone)
@@ -453,6 +456,7 @@ class IssueViewSet(BaseViewSet):
                     "parent_id",
                     "cycle_id",
                     "module_ids",
+                    "repository_binding",
                     "label_ids",
                     "assignee_ids",
                     "sub_issues_count",
@@ -465,6 +469,7 @@ class IssueViewSet(BaseViewSet):
                     "is_draft",
                     "archived_at",
                     "deleted_at",
+                    repository_detail=repository_detail_expression(),
                 )
                 .first()
             )
@@ -855,7 +860,7 @@ class IssuePaginatedViewSet(BaseViewSet):
         )
 
     def process_paginated_result(self, fields, results, timezone):
-        paginated_data = results.values(*fields)
+        paginated_data = results.values(*fields, repository_detail=repository_detail_expression())
 
         # converting the datetime fields in paginated data
         datetime_fields = ["created_at", "updated_at"]
@@ -892,6 +897,7 @@ class IssuePaginatedViewSet(BaseViewSet):
             "is_draft",
             "archived_at",
             "module_ids",
+            "repository_binding",
             "label_ids",
             "assignee_ids",
             "link_count",
@@ -1057,8 +1063,10 @@ class IssueDetailEndpoint(BaseAPIView):
             .values("id")
         )
         # Main issue query
-        issue = Issue.issue_objects.filter(workspace__slug=slug, project_id=project_id).filter(
-            Exists(permission_subquery)
+        issue = (
+            Issue.issue_objects.filter(workspace__slug=slug, project_id=project_id)
+            .filter(Exists(permission_subquery))
+            .select_related("repository_binding")
         )
 
         # Add additional prefetch based on expand parameter
