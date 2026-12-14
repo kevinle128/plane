@@ -44,11 +44,11 @@ for _skill in skills.SKILLS.values():
 
 def strip_remote_credentials(remote: str) -> str:
     """Drop the user and password of a URL remote, so a token in it never reaches Plane or its logs."""
-    remote = remote.strip()
-    if "://" not in remote:
-        # Query and fragment are not part of a repository locator, and may hold a token.
-        remote = re.split(r"[?#]", remote, maxsplit=1)[0]
-        return re.sub(r"^[^@/\s]+@(?=[^@/\s]+[:/])", "", remote)
+    # Query and fragment are not part of a repository locator, and may hold a token.
+    remote = re.split(r"[?#]", remote.strip(), maxsplit=1)[0]
+    if not re.match(r"^(?:[a-zA-Z][a-zA-Z0-9+.-]*:)?//", remote):
+        # Schemeless remote: the user info ends at the last "@" before the first "/".
+        return re.sub(r"^[^/\s]+@", "", remote)
     try:
         parts = urlsplit(remote)
         host = parts.hostname or ""
