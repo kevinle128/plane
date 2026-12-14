@@ -50,3 +50,18 @@ def test_other_projects_are_not_considered(workspace, create_user):
 
     assert target_state(first.project.id).id == first.in_progress.id
     assert target_state(second.project.id).id == second.in_progress.id
+
+
+def test_picks_the_completed_state_when_asked(workspace, create_user):
+    board = make_board(workspace, create_user)
+    later = State.objects.create(name="Released", project=board.project, group="completed")
+
+    assert target_state(board.project.id, "completed").id == board.done.id
+    assert later.sequence > board.done.sequence
+
+
+def test_a_project_without_a_completed_state_gives_none(workspace, create_user):
+    project = Project.objects.create(name="Bare", identifier="BC", workspace=workspace)
+    State.objects.create(name="Todo", project=project, group="unstarted", default=True)
+
+    assert target_state(project.id, "completed") is None

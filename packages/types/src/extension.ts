@@ -4,27 +4,86 @@
  * See the LICENSE file for details.
  */
 
-export type TWorkspaceExtensionKind = "agent_memory";
+export type TWorkspaceExtensionKind = "agent_memory" | "git_event_hub";
 export type TWorkspaceExtensionStatus = "registered" | "disabled";
 
-/** An extension of a workspace. The API never returns the key or the webhook secret. */
+type TExtensionUser = { id: string; display_name: string; avatar_url: string | null };
+
+/** The Agent-Memory extension of a workspace. The API never returns the key or the webhook secret. */
 export type TWorkspaceExtension = {
-  kind: TWorkspaceExtensionKind;
+  kind: "agent_memory";
   status: TWorkspaceExtensionStatus;
   base_url: string;
   team_id: string;
   team_name: string;
   has_admin_key: boolean;
-  enabled_by: { id: string; display_name: string; avatar_url: string | null } | null;
+  enabled_by: TExtensionUser | null;
   enabled_at: string | null;
   last_error: string;
   /** The address Agent-Memory posts to: the one saved for the workspace, or the default. */
   webhook_url: string;
 };
 
+/** Event kinds of the Git Event Hub `pr-event v1` contract. */
+export type TGitEventHubKind =
+  | "opened"
+  | "pushed"
+  | "ci.finished"
+  | "review.finished"
+  | "merged"
+  | "closed"
+  | "conflict"
+  | "comment";
+
+export type TGitEventHubProvider = "gitlab" | "github";
+
+/** The Git Event Hub extension of a workspace. The API never returns the key. */
+export type TGitEventHubExtension = {
+  kind: "git_event_hub";
+  status: TWorkspaceExtensionStatus;
+  base_url: string;
+  has_admin_key: boolean;
+  enabled_by: TExtensionUser | null;
+  enabled_at: string | null;
+  last_error: string;
+  kinds: TGitEventHubKind[];
+  providers: TGitEventHubProvider[];
+  /** Time Plane stored the last event of the hub, or null when none arrived. */
+  last_delivery_at: string | null;
+};
+
+/** One item of the extension list. `kind` tells which shape it has. */
+export type TWorkspaceExtensionItem = TWorkspaceExtension | TGitEventHubExtension;
+
 export type TExtensionList = {
-  extensions: TWorkspaceExtension[];
+  extensions: TWorkspaceExtensionItem[];
   auto_change_task_state: boolean;
+};
+
+/** `admin_key` is optional: a blank key keeps the stored one when the URL is unchanged. */
+export type TGitEventHubSaveInput = {
+  base_url: string;
+  admin_key?: string;
+  kinds: TGitEventHubKind[];
+  providers: TGitEventHubProvider[];
+};
+
+export type TGitEventHubDisableResult = {
+  extension: TGitEventHubExtension;
+  remote_errors: string[];
+};
+
+/** One event that Plane received from the hub. `linked_key` is the task key (`NT-42`), or null when unlinked. */
+export type TGitEventHubDelivery = {
+  id: string;
+  occurred_at: string;
+  received_at: string;
+  provider: TGitEventHubProvider;
+  kind: TGitEventHubKind;
+  repo: string;
+  number: number;
+  branch: string;
+  linked_key: string | null;
 };
 
 export type TAgentMemoryTeam = { team_id: string; name: string };
@@ -69,16 +128,69 @@ export type TWorkItemSession = {
   recap_at: string | null;
 };
 
-/** A state change made by automation, shown as its own Timeline row. */
+/**
+ * A state change made by automation, shown as its own Timeline row. `session_started`: a session linked the
+ * work item. `merge_requests_done`: every linked merge request is merged or closed.
+ */
 export type TWorkItemAutoStateChange = {
   id: string;
-  reason: "session_started";
+  reason: "session_started" | "merge_requests_done";
   to_state_name: string;
   session_id: string | null;
   created_at: string;
 };
 
+export type TWorkItemMergeRequestState = "open" | "merged" | "closed";
+
+type TMergeRequestEventBase<K extends string, D> = {
+  id: string;
+  kind: K;
+  occurred_at: string;
+  /** User name on the forge; empty when the hub did not send one. */
+  actor: string;
+  data: D;
+};
+
+/** The merge request events that the Timeline API returns, each with only the fields its row needs. */
+export type TWorkItemMergeRequestEvent =
+  | TMergeRequestEventBase<"opened", { title?: string; url?: string; draft?: boolean; reopened?: boolean }>
+  | TMergeRequestEventBase<"pushed", { after?: string; url?: string }>
+  | TMergeRequestEventBase<
+      "ci.finished",
+      {
+        name?: string;
+        scope?: "workflow" | "suite" | "job" | "status" | "pipeline";
+        status?: "passed" | "failed" | "cancelled" | "skipped";
+        url?: string;
+        runId?: string;
+      }
+    >
+  | TMergeRequestEventBase<"merged", { url?: string }>
+  | TMergeRequestEventBase<"closed", { url?: string }>;
+
+/** A merge request (GitLab) or pull request (GitHub) linked to the work item by the task key in its branch. */
+export type TWorkItemMergeRequest = {
+  id: string;
+  provider: TGitEventHubProvider;
+  repo: string;
+  number: number;
+  url: string;
+  title: string;
+  branch: string;
+  draft: boolean;
+  state: TWorkItemMergeRequestState;
+  pipeline_status: string;
+  pipeline_url: string;
+  head_sha: string;
+  opened_at: string | null;
+  merged_at: string | null;
+  closed_at: string | null;
+  /** Oldest first. */
+  events: TWorkItemMergeRequestEvent[];
+};
+
 export type TWorkItemTimeline = {
   sessions: TWorkItemSession[];
   state_changes: TWorkItemAutoStateChange[];
+  merge_requests: TWorkItemMergeRequest[];
 };

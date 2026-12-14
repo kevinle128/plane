@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
-"""A fake Agent-Memory Panel at the transport boundary.
+"""Fake Agent-Memory Panel and fake Git Event Hub at the transport boundary.
+
+A fake Agent-Memory Panel:
 
 ``agent_memory_client._send`` is the only function that opens a connection.
 :class:`FakeAgentMemory` replaces it and answers with real status codes and
@@ -13,6 +15,7 @@ unless ``rotate_secret`` is set, a team of another workspace gives 409.
 """
 
 import json
+import re
 import threading
 from urllib.parse import urlsplit
 
@@ -136,4 +139,91 @@ def install_fake_agent_memory(mocker, fake=None):
     """Patch the Agent-Memory transport with ``fake`` and return it."""
     fake = fake or FakeAgentMemory()
     mocker.patch("plane.extensions.agent_memory_client._send", side_effect=fake)
+    return fake
+
+
+HUB_URL = "http://hub.git-event-hub.test:8080"
+HUB_ADMIN_KEY = "hub-admin-key-0001"
+HUB_READ_KEY = "hub-read-key-0002"
+HUB_CONSUMER_PATTERN = re.compile(r"^[a-zA-Z0-9._:-]{1,128}$")
+HUB_KINDS = {"opened", "pushed", "ci.finished", "review.finished", "merged", "closed", "conflict", "comment"}
+HUB_PROVIDERS = {"github", "gitlab"}
+
+
+class FakeGitEventHub:
+    """A fake Git Event Hub at the transport boundary (``git_event_hub_client._send``).
+
+    It follows the hub's OpenAPI contract: bearer admin key on every call (wrong key 401, the
+    read key 403), a consumer name that matches the hub pattern, non-empty kinds and providers,
+    upsert on PUT that answers the subscription with its id, and DELETE that answers 204 also
+    for an unknown consumer.
+    """
+
+    def __init__(self):
+        self.subscriptions = {}  # consumer -> {url, secret, kinds, providers}
+        self.calls = []
+        self.overrides = {}  # (method, route) -> response tuple or callable, consumed once
+        self._lock = threading.Lock()
+
+    def count(self, method, route):
+        return len([call for call in self.calls if call["method"] == method and call["route"] == route])
+
+    def last(self, method, route):
+        return [call for call in self.calls if call["method"] == method and call["route"] == route][-1]
+
+    def __call__(self, method, url, headers, body):
+        path = urlsplit(url).path
+        route = "/api/subscriptions/{consumer}" if path.startswith("/api/subscriptions/") else path
+        payload = json.loads(body) if body else {}
+        call = {"method": method, "route": route, "path": path, "headers": dict(headers), "body": payload}
+        with self._lock:
+            self.calls.append(call)
+        override = self.overrides.pop((method, route), None)
+        if override is not None:
+            return override(call) if callable(override) else override
+        if headers.get("Authorization") == f"Bearer {HUB_READ_KEY}":
+            return raw_response(403, {"error": "forbidden"})
+        if headers.get("Authorization") != f"Bearer {HUB_ADMIN_KEY}":
+            return raw_response(401, {"error": "unauthorized"})
+        if route == "/api/admin/check":
+            return raw_response(200, {"status": "ok"})
+        if route != "/api/subscriptions/{consumer}":
+            return raw_response(404, {"error": "not_found"})
+        consumer = path[len("/api/subscriptions/") :]
+        if not HUB_CONSUMER_PATTERN.match(consumer):
+            return raw_response(400, {"error": "invalid_consumer"})
+        if method == "PUT":
+            kinds, providers = payload.get("kinds"), payload.get("providers")
+            if not kinds or not providers or not set(kinds) <= HUB_KINDS or not set(providers) <= HUB_PROVIDERS:
+                return raw_response(400, {"error": "invalid_subscription"})
+            if not str(payload.get("url", "")).startswith(("http://", "https://")) or not payload.get("secret"):
+                return raw_response(400, {"error": "invalid_subscription"})
+            self.subscriptions[consumer] = {key: payload[key] for key in ("url", "secret", "kinds", "providers")}
+            return raw_response(200, self._subscription_body(consumer))
+        if method == "GET":
+            if consumer not in self.subscriptions:
+                return raw_response(404, {"error": "not_found"})
+            return raw_response(200, self._subscription_body(consumer))
+        if method == "DELETE":
+            self.subscriptions.pop(consumer, None)
+            return 204, {}, b""
+        return raw_response(405, {"error": "method_not_allowed"})
+
+    def _subscription_body(self, consumer):
+        subscription = self.subscriptions[consumer]
+        return {
+            "id": list(self.subscriptions).index(consumer) + 1,
+            "consumer": consumer,
+            "url": subscription["url"],
+            "kinds": subscription["kinds"],
+            "providers": subscription["providers"],
+            "createdAt": "2026-12-15T02:00:00Z",
+            "updatedAt": "2026-12-15T02:00:00Z",
+        }
+
+
+def install_fake_git_event_hub(mocker, fake=None):
+    """Patch the Git Event Hub transport with ``fake`` and return it."""
+    fake = fake or FakeGitEventHub()
+    mocker.patch("plane.extensions.git_event_hub_client._send", side_effect=fake)
     return fake

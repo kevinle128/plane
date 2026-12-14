@@ -11,6 +11,8 @@ from plane.app.views.extension.admin import (
     AgentMemoryTeamsEndpoint,
     ExtensionSettingsEndpoint,
     ExtensionsEndpoint,
+    GitEventHubDeliveriesEndpoint,
+    GitEventHubExtensionEndpoint,
 )
 
 EXTENSIONS = "workspaces/<str:slug>/extensions"
@@ -29,6 +31,12 @@ urlpatterns = [
         f"{EXTENSIONS}/agent-memory/disable/",
         AgentMemoryDisableEndpoint.as_view(),
         name="extension-agent-memory-disable",
+    ),
+    path(f"{EXTENSIONS}/git-event-hub/", GitEventHubExtensionEndpoint.as_view(), name="extension-git-event-hub"),
+    path(
+        f"{EXTENSIONS}/git-event-hub/deliveries/",
+        GitEventHubDeliveriesEndpoint.as_view(),
+        name="extension-git-event-hub-deliveries",
     ),
     path(f"{ISSUE}/timeline/", WorkItemTimelineEndpoint.as_view(), name="work-item-timeline"),
 ]

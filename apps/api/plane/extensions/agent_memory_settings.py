@@ -13,17 +13,17 @@ connection and released on the same connection.
 # Python imports
 import logging
 import secrets
-from contextlib import contextmanager
 from urllib.parse import urlsplit
 
 # Django imports
 from django.conf import settings
-from django.db import DatabaseError, connection, transaction
+from django.db import DatabaseError, transaction
 from django.utils import timezone
 
 # Module imports
 from plane.db.models import WorkspaceExtension, WorkspaceExtensionKind, WorkspaceExtensionStatus
 from plane.extensions import agent_memory_client as client
+from plane.extensions.common import ExtensionError, workspace_lock
 from plane.extensions.agent_memory_client import AgentMemoryError
 from plane.license.utils.encryption import decrypt_data, encrypt_data
 
@@ -33,15 +33,6 @@ KIND = WorkspaceExtensionKind.AGENT_MEMORY
 WEBHOOK_PATH = "/api/v1/integrations/agent-memory/webhook/"
 
 
-class ExtensionError(Exception):
-    """A refused request. ``code`` and ``http_status`` go to the browser."""
-
-    def __init__(self, code, http_status=400):
-        super().__init__(code)
-        self.code = code
-        self.http_status = http_status
-
-
 def error_status(code):
     """HTTP status for an Agent-Memory error code."""
     if code in ("agent_memory_unreachable", "agent_memory_timeout"):
@@ -49,19 +40,6 @@ def error_status(code):
     if code == "agent_memory_error":
         return 502
     return 400
-
-
-@contextmanager
-def workspace_lock(workspace):
-    """Hold the per-workspace advisory lock for Save and Disable."""
-    lock_name = f"workspace_extension:{workspace.id}"
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_advisory_lock(hashtext(%s))", [lock_name])
-    try:
-        yield
-    finally:
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT pg_advisory_unlock(hashtext(%s))", [lock_name])
 
 
 def get_extension(workspace):

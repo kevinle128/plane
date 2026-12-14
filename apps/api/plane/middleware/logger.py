@@ -31,6 +31,7 @@ DEVICE_AUTH_PATH_PREFIX = "/auth/device/"
 BODYLESS_PATH_PATTERNS = (
     re.compile(r"^/+api/v1/workspaces/[^/]+/agent-sessions/.+/recap/?$"),
     re.compile(r"^/+api/workspaces/[^/]+/extensions/agent-memory(?:/teams)?/?$"),
+    re.compile(r"^/+api/workspaces/[^/]+/extensions/git-event-hub/?$"),
 )
 
 
@@ -132,7 +133,7 @@ class APITokenLogMiddleware:
             return "[Could not decode content]"
 
     # Headers whose values must never be persisted in plaintext logs
-    SENSITIVE_HEADERS = frozenset({"x-api-key", "authorization", "cookie", "x-am-signature"})
+    SENSITIVE_HEADERS = frozenset({"x-api-key", "authorization", "cookie", "x-am-signature", "x-signature-256"})
 
     def _redacted_headers(self, request):
         """

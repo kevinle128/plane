@@ -129,6 +129,8 @@ from .extension import (
     WorkspaceExtensionStatus,
 )
 
+from .merge_request import MergeRequestState, WorkItemMergeRequest, WorkItemMergeRequestEvent
+
 from .work_item_session import (
     WorkItemAutoStateChange,
     WorkItemAutoStateReason,

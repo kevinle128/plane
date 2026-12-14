@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
-"""Automatic In Progress: a session that binds to a work item moves it to the project's started state.
+"""Automatic state changes: In Progress when a session binds to a work item, Done when every merge request is settled.
 
 The change is a normal state change made by a per-workspace automation user
 named "Plane" (the activity feed, notifications and webhooks see it like any
@@ -30,9 +30,11 @@ from plane.api.serializers import IssueSerializer
 from plane.bgtasks.issue_activities_task import issue_activity
 from plane.bgtasks.webhook_task import model_activity
 from plane.db.models import (
+    MergeRequestState,
     State,
     User,
     WorkItemAutoStateChange,
+    WorkItemMergeRequest,
     WorkItemAutoStateReason,
     WorkspaceAutomationSetting,
 )
@@ -50,12 +52,12 @@ def switch_is_on(workspace):
     return bool(setting and setting.auto_change_task_state)
 
 
-def target_state(project_id):
-    """The project's non-triage started state with the lowest sequence, or None."""
+def target_state(project_id, group=StateGroup.STARTED.value):
+    """The project's non-triage state of ``group`` (started by default) with the lowest sequence, or None."""
     return (
         State.objects.filter(
             project_id=project_id,
-            group=StateGroup.STARTED.value,
+            group=group,
             is_triage=False,
             deleted_at__isnull=True,
         )
@@ -95,16 +97,8 @@ def automation_bot(workspace):
     return bot
 
 
-def on_session_bound(workspace, issue, session):
-    """Move ``issue`` to In Progress when the switch is on. Call with the issue row locked."""
-    if issue.archived_at is not None or issue.project.archived_at is not None:
-        return None
-    if not switch_is_on(workspace):
-        return None
-    target = target_state(issue.project_id)
-    if target is None or issue.state_id == target.id:
-        return None
-
+def _change_state(workspace, issue, target, reason, session=None):
+    """Move ``issue`` to ``target`` as the automation bot and record the change. The issue row is locked."""
     bot = automation_bot(workspace)
     from_state = issue.state
     current_instance = json.dumps(IssueSerializer(issue).data, cls=DjangoJSONEncoder)
@@ -115,7 +109,7 @@ def on_session_bound(workspace, issue, session):
         project_id=issue.project_id,
         issue=issue,
         session=session,
-        reason=WorkItemAutoStateReason.SESSION_STARTED,
+        reason=reason,
         from_state=from_state,
         to_state=target,
         to_state_name=target.name,
@@ -125,6 +119,39 @@ def on_session_bound(workspace, issue, session):
     change_id = change.id
     transaction.on_commit(lambda: dispatch_activity(change_id))
     return change
+
+
+def on_session_bound(workspace, issue, session):
+    """Move ``issue`` to In Progress when the switch is on. Call with the issue row locked."""
+    if issue.archived_at is not None or issue.project.archived_at is not None:
+        return None
+    if not switch_is_on(workspace):
+        return None
+    target = target_state(issue.project_id)
+    if target is None or issue.state_id == target.id:
+        return None
+    return _change_state(workspace, issue, target, WorkItemAutoStateReason.SESSION_STARTED, session)
+
+
+def on_merge_requests_settled(workspace, issue):
+    """Move ``issue`` to Done when every linked merge request is merged or closed.
+
+    Call with the issue row locked. A task that is already completed or
+    cancelled is never moved, so a new merge request on a Done task leaves it Done.
+    """
+    if issue.archived_at is not None or issue.project.archived_at is not None:
+        return None
+    if not switch_is_on(workspace):
+        return None
+    if issue.state.group in (StateGroup.COMPLETED.value, StateGroup.CANCELLED.value):
+        return None
+    requests = WorkItemMergeRequest.objects.filter(workspace=workspace, issue=issue)
+    if not requests.exists() or requests.filter(state=MergeRequestState.OPEN).exists():
+        return None
+    target = target_state(issue.project_id, StateGroup.COMPLETED.value)
+    if target is None:
+        return None
+    return _change_state(workspace, issue, target, WorkItemAutoStateReason.MERGE_REQUESTS_DONE)
 
 
 def _claim(change_id, field):

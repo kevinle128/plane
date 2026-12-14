@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
-"""Workspace endpoints for extensions (Agent-Memory now).
+"""Workspace endpoints for extensions (Agent-Memory and Git Event Hub).
 
 Members read; only workspace admins change anything. The rules live in
 ``plane.extensions.agent_memory_settings``. No response carries the key or the
@@ -15,11 +15,13 @@ from rest_framework.response import Response
 
 # Module imports
 from plane.app.permissions import ROLE, allow_permission
-from plane.app.serializers.extension import ExtensionSerializer
+from plane.app.serializers.extension import ExtensionSerializer, serialize_extension
 from plane.app.views.base import BaseAPIView
 from plane.db.models import Workspace, WorkspaceAutomationSetting
+from plane.db.models import WorkItemMergeRequestEvent, WorkspaceExtension
 from plane.extensions import agent_memory_settings as settings_service
-from plane.extensions.agent_memory_settings import ExtensionError
+from plane.extensions import git_event_hub_settings as hub_service
+from plane.extensions.common import ExtensionError
 
 
 def error_response(error):
@@ -40,10 +42,10 @@ class ExtensionsEndpoint(BaseAPIView):
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER], level="WORKSPACE")
     def get(self, request, slug):
         workspace = Workspace.objects.get(slug=slug)
-        row = settings_service.get_extension(workspace)
+        rows = WorkspaceExtension.objects.filter(workspace=workspace)
         return Response(
             {
-                "extensions": [ExtensionSerializer(row).data] if row else [],
+                "extensions": [serialize_extension(row) for row in rows],
                 "auto_change_task_state": auto_change_task_state(workspace),
             },
             status=status.HTTP_200_OK,
@@ -116,3 +118,75 @@ class AgentMemoryDisableEndpoint(BaseAPIView):
             {"extension": ExtensionSerializer(row).data, "remote_errors": remote_errors},
             status=status.HTTP_200_OK,
         )
+
+
+class GitEventHubExtensionEndpoint(BaseAPIView):
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER], level="WORKSPACE")
+    def get(self, request, slug):
+        workspace = Workspace.objects.get(slug=slug)
+        row = hub_service.get_extension(workspace)
+        if row is None:
+            return Response({"error": "not_found"}, status=status.HTTP_404_NOT_FOUND)
+        return Response(serialize_extension(row), status=status.HTTP_200_OK)
+
+    @allow_permission([ROLE.ADMIN], level="WORKSPACE")
+    def put(self, request, slug):
+        workspace = Workspace.objects.get(slug=slug)
+        try:
+            row = hub_service.save(
+                workspace,
+                request.user,
+                _text_field(request, "base_url"),
+                _text_field(request, "admin_key"),
+                request.data.get("kinds"),
+                request.data.get("providers"),
+            )
+        except ExtensionError as error:
+            return error_response(error)
+        return Response(serialize_extension(row), status=status.HTTP_200_OK)
+
+    @allow_permission([ROLE.ADMIN], level="WORKSPACE")
+    def delete(self, request, slug):
+        workspace = Workspace.objects.get(slug=slug)
+        try:
+            row, remote_errors = hub_service.disable(workspace)
+        except ExtensionError as error:
+            return error_response(error)
+        if row is None:
+            return Response({"error": "not_found"}, status=status.HTTP_404_NOT_FOUND)
+        return Response(
+            {"extension": serialize_extension(row), "remote_errors": remote_errors},
+            status=status.HTTP_200_OK,
+        )
+
+
+class GitEventHubDeliveriesEndpoint(BaseAPIView):
+    """The last events Plane received from the hub, linked or not (Recent deliveries)."""
+
+    LIMIT = 20
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER], level="WORKSPACE")
+    def get(self, request, slug):
+        events = (
+            WorkItemMergeRequestEvent.objects.filter(workspace__slug=slug)
+            .select_related("merge_request", "merge_request__project", "merge_request__issue")
+            .order_by("-occurred_at", "-created_at")[: self.LIMIT]
+        )
+        deliveries = []
+        for event in events:
+            mr = event.merge_request
+            linked = mr.issue is not None and mr.project is not None
+            deliveries.append(
+                {
+                    "id": str(event.id),
+                    "occurred_at": event.occurred_at,
+                    "received_at": event.created_at,
+                    "provider": mr.provider,
+                    "kind": event.kind,
+                    "repo": mr.repo,
+                    "number": mr.number,
+                    "branch": mr.branch,
+                    "linked_key": f"{mr.project.identifier}-{mr.issue.sequence_id}" if linked else None,
+                }
+            )
+        return Response({"deliveries": deliveries}, status=status.HTTP_200_OK)

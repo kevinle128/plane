@@ -69,6 +69,7 @@ class WorkItemSession(ProjectBaseModel):
 
 class WorkItemAutoStateReason(models.TextChoices):
     SESSION_STARTED = "session_started", "Session started"
+    MERGE_REQUESTS_DONE = "merge_requests_done", "Merge requests done"
 
 
 class WorkItemAutoStateChange(ProjectBaseModel):
