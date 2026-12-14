@@ -12,18 +12,28 @@ from plane.agent.services.git_connection import binding_availability
 from plane.db.models import (
     AgentGitAccount,
     AgentGitConnection,
+    AgentGitRepository,
     Project,
     ProjectRepositoryBinding,
     Workspace,
     WorkspaceMember,
 )
+from plane.tests.agent_git_fakes import json_response
 from plane.tests.agent_git_fixtures import (
+    github_repository,
+    repository_ref,
     client_for_user,
     make_catalog,
     project_payload,
     projects_url,
     repositories_url,
 )
+
+
+@pytest.fixture(autouse=True)
+def provider_serves_catalog(fake_http):
+    """Binding reads the repository from the provider; the fake serves the rows each test created."""
+    return fake_http
 
 
 def catalog(workspace, user, repositories=((501, "plane-mini/api"), (502, "plane-mini/web"))):
@@ -33,16 +43,17 @@ def catalog(workspace, user, repositories=((501, "plane-mini/api"), (502, "plane
 @pytest.mark.contract
 class TestBindOnCreate:
     @pytest.mark.django_db
-    def test_bind_copies_the_catalog_row_and_defaults_base_ref(
+    def test_create_project_reads_and_stores_one_repository_and_defaults_base_ref(
         self, session_client, workspace, create_user, fake_http, mock_celery
     ):
-        _, _, rows = catalog(workspace, create_user)
-        api = rows[0]
+        _, account, _ = make_catalog(workspace, create_user)
+        fake_http.add("GET", "/repos/plane-mini/api", json_response(200, github_repository(501, "plane-mini/api")))
         payload = project_payload(
             "Agents",
             "AGT",
             {
-                "repository_id": str(api.id),
+                "account_id": str(account.id),
+                "external_id": "plane-mini/api",
                 "clone_url": "https://evil.example/attacker.git",
                 "full_name": "attacker/repo",
                 "provider": "gitlab",
@@ -60,7 +71,8 @@ class TestBindOnCreate:
         assert binding.web_url == "https://github.com/plane-mini/api"
         assert binding.default_branch == "main"
         assert binding.base_ref == "main"
-        assert binding.account_id == api.account_id
+        assert binding.account_id == account.id
+        assert AgentGitRepository.objects.get().external_id == "501"
         assert response.data["repository"]["full_name"] == "plane-mini/api"
         assert response.data["repository"]["provider"] == "github"
         assert response.data["repository"]["base_ref"] == "main"
@@ -70,7 +82,7 @@ class TestBindOnCreate:
     @pytest.mark.django_db
     def test_explicit_base_ref_is_stored(self, session_client, workspace, create_user, fake_http, mock_celery):
         _, _, rows = catalog(workspace, create_user)
-        payload = project_payload("Agents", "AGT", {"repository_id": str(rows[0].id), "base_ref": "release/2.0"})
+        payload = project_payload("Agents", "AGT", {**repository_ref(rows[0]), "base_ref": "release/2.0"})
 
         response = session_client.post(projects_url(workspace.slug), payload, format="json")
 
@@ -95,7 +107,7 @@ class TestBindOnCreate:
         self, base_ref, session_client, workspace, create_user, fake_http, mock_celery
     ):
         _, _, rows = catalog(workspace, create_user)
-        payload = project_payload("Agents", "AGT", {"repository_id": str(rows[0].id), "base_ref": base_ref})
+        payload = project_payload("Agents", "AGT", {**repository_ref(rows[0]), "base_ref": base_ref})
 
         response = session_client.post(projects_url(workspace.slug), payload, format="json")
 
@@ -108,7 +120,7 @@ class TestBindOnCreate:
         self, session_client, workspace, create_user, fake_http, mock_celery
     ):
         _, _, rows = catalog(workspace, create_user)
-        repository = {"repository_id": str(rows[0].id)}
+        repository = {**repository_ref(rows[0])}
 
         first = session_client.post(
             projects_url(workspace.slug), project_payload("One", "ONE", repository), format="json"
@@ -133,7 +145,7 @@ class TestBindOnCreate:
 
         response = session_client.post(
             projects_url(workspace.slug),
-            project_payload("One", "ONE", {"repository_id": str(rows[0].id)}),
+            project_payload("One", "ONE", {**repository_ref(rows[0])}),
             format="json",
         )
 
@@ -150,7 +162,7 @@ class TestBindOnCreate:
 
         response = session_client.post(
             projects_url(workspace.slug),
-            project_payload("One", "ONE", {"repository_id": str(rows[0].id)}),
+            project_payload("One", "ONE", {**repository_ref(rows[0])}),
             format="json",
         )
 
@@ -168,7 +180,7 @@ class TestBindOnCreate:
 
         response = session_client.post(
             projects_url(workspace.slug),
-            project_payload("One", "ONE", {"repository_id": str(rows[0].id)}),
+            project_payload("One", "ONE", {**repository_ref(rows[0])}),
             format="json",
         )
 
@@ -177,7 +189,9 @@ class TestBindOnCreate:
         assert not Project.objects.filter(workspace=workspace).exists()
 
     @pytest.mark.django_db
-    @pytest.mark.parametrize("repository", ["not-a-dict", {"repository_id": "not-a-uuid"}, {}])
+    @pytest.mark.parametrize(
+        "repository", ["not-a-dict", {"account_id": "not-a-uuid", "external_id": "plane-mini/api"}, {}]
+    )
     def test_malformed_repository_returns_400(self, repository, session_client, workspace, fake_http, mock_celery):
         response = session_client.post(
             projects_url(workspace.slug), project_payload("One", "ONE", repository), format="json"
@@ -187,18 +201,18 @@ class TestBindOnCreate:
         assert response.data["error"] == "invalid_repository"
 
     @pytest.mark.django_db
-    def test_bind_makes_no_provider_call_and_creates_no_clone(
+    def test_bind_reads_one_repository_and_creates_no_clone(
         self, session_client, workspace, create_user, fake_http, mock_celery
     ):
         _, _, rows = catalog(workspace, create_user)
 
         session_client.post(
             projects_url(workspace.slug),
-            project_payload("One", "ONE", {"repository_id": str(rows[0].id)}),
+            project_payload("One", "ONE", {**repository_ref(rows[0])}),
             format="json",
         )
 
-        assert fake_http.calls == []
+        assert [call["path"] for call in fake_http.calls] == ["/repos/plane-mini/api"]
         task_names = {call.args[0] if call.args else None for call in mock_celery.call_args_list}
         assert all("catalog" not in str(name) for name in task_names)
 
@@ -208,7 +222,7 @@ class TestBindOnCreate:
 
         response = guest_client.post(
             projects_url(workspace.slug),
-            project_payload("One", "ONE", {"repository_id": str(rows[0].id)}),
+            project_payload("One", "ONE", {**repository_ref(rows[0])}),
             format="json",
         )
 
@@ -222,7 +236,7 @@ class TestBindOnCreate:
         _, _, rows = catalog(workspace, create_user)
         created = session_client.post(
             projects_url(workspace.slug),
-            project_payload("One", "ONE", {"repository_id": str(rows[0].id)}),
+            project_payload("One", "ONE", {**repository_ref(rows[0])}),
             format="json",
         )
 
@@ -243,7 +257,7 @@ class TestBindOnCreate:
         _, _, rows = catalog(workspace, create_user)
         session_client.post(
             projects_url(workspace.slug),
-            project_payload("One", "ONE", {"repository_id": str(rows[0].id)}),
+            project_payload("One", "ONE", {**repository_ref(rows[0])}),
             format="json",
         )
 
@@ -260,7 +274,7 @@ class TestBindingAvailability:
         connection, account, rows = catalog(workspace, create_user)
         response = session_client.post(
             projects_url(workspace.slug),
-            project_payload("One", "ONE", {"repository_id": str(rows[0].id)}),
+            project_payload("One", "ONE", {**repository_ref(rows[0])}),
             format="json",
         )
         return connection, account, ProjectRepositoryBinding.objects.get(project_id=response.data["id"])
@@ -319,7 +333,7 @@ class TestConnectingAdminRuleOnBind:
 
         response = member.post(
             projects_url(workspace.slug),
-            project_payload("Late", "LATE", {"repository_id": str(rows[0].id)}),
+            project_payload("Late", "LATE", {**repository_ref(rows[0])}),
             format="json",
         )
 
@@ -337,7 +351,7 @@ class TestConnectingAdminRuleOnBind:
         _, _, rows = catalog(workspace, create_user)
         created = session_client.post(
             projects_url(workspace.slug),
-            project_payload("One", "ONE", {"repository_id": str(rows[0].id)}),
+            project_payload("One", "ONE", {**repository_ref(rows[0])}),
             format="json",
         )
         binding = ProjectRepositoryBinding.objects.get(project_id=created.data["id"])
@@ -352,7 +366,7 @@ class TestConnectingAdminRuleOnBind:
 
         response = client_for_user(create_user).post(
             projects_url(workspace.slug),
-            project_payload("Lab", "LAB", {"repository_id": str(rows[0].id)}),
+            project_payload("Lab", "LAB", {**repository_ref(rows[0])}),
             format="json",
         )
 
@@ -364,7 +378,7 @@ class TestConcurrentBind:
     @pytest.mark.django_db(transaction=True)
     def test_concurrent_creates_with_one_repository_both_succeed(self, workspace, create_user, fake_http, mock_celery):
         _, _, rows = catalog(workspace, create_user)
-        repository = {"repository_id": str(rows[0].id)}
+        repository = {**repository_ref(rows[0])}
         barrier = threading.Barrier(2)
         results = []
         errors = []
@@ -410,7 +424,7 @@ class TestGitlabBind:
         payload = project_payload(
             "Tools",
             "TLS",
-            {"repository_id": str(rows[1].id), "provider": "github", "clone_url": "https://evil.example/x.git"},
+            {**repository_ref(rows[1]), "provider": "github", "clone_url": "https://evil.example/x.git"},
         )
 
         response = session_client.post(projects_url(workspace.slug), payload, format="json")
@@ -433,12 +447,12 @@ class TestGitlabBind:
 
         first = session_client.post(
             projects_url(workspace.slug),
-            project_payload("Hub", "HUB", {"repository_id": str(github_rows[0].id)}),
+            project_payload("Hub", "HUB", {**repository_ref(github_rows[0])}),
             format="json",
         )
         second = session_client.post(
             projects_url(workspace.slug),
-            project_payload("Lab", "LAB", {"repository_id": str(gitlab_rows[0].id)}),
+            project_payload("Lab", "LAB", {**repository_ref(gitlab_rows[0])}),
             format="json",
         )
 
@@ -450,7 +464,7 @@ class TestGitlabBind:
         self, session_client, workspace, create_user, fake_http, mock_celery
     ):
         _, _, rows = gitlab_catalog(workspace, create_user)
-        repository = {"repository_id": str(rows[0].id)}
+        repository = {**repository_ref(rows[0])}
         first = session_client.post(
             projects_url(workspace.slug), project_payload("One", "ONE", repository), format="json"
         )
@@ -471,7 +485,7 @@ class TestGitlabBind:
 
         response = session_client.post(
             projects_url(workspace.slug),
-            project_payload("One", "ONE", {"repository_id": str(rows[0].id), "base_ref": base_ref}),
+            project_payload("One", "ONE", {**repository_ref(rows[0]), "base_ref": base_ref}),
             format="json",
         )
 
@@ -488,7 +502,7 @@ class TestGitlabBind:
 
         response = session_client.post(
             projects_url(workspace.slug),
-            project_payload("One", "ONE", {"repository_id": str(rows[0].id)}),
+            project_payload("One", "ONE", {**repository_ref(rows[0])}),
             format="json",
         )
 
@@ -501,7 +515,7 @@ class TestGitlabBind:
 
         response = session_client.post(
             projects_url(workspace.slug),
-            project_payload("One", "ONE", {"repository_id": str(rows[0].id)}),
+            project_payload("One", "ONE", {**repository_ref(rows[0])}),
             format="json",
         )
 
@@ -513,7 +527,7 @@ class TestGitlabBind:
 
         response = guest_client.post(
             projects_url(workspace.slug),
-            project_payload("One", "ONE", {"repository_id": str(rows[0].id)}),
+            project_payload("One", "ONE", {**repository_ref(rows[0])}),
             format="json",
         )
 
@@ -524,7 +538,7 @@ class TestGitlabBind:
         self, workspace, create_user, fake_http, mock_celery
     ):
         _, _, rows = gitlab_catalog(workspace, create_user)
-        repository = {"repository_id": str(rows[0].id)}
+        repository = {**repository_ref(rows[0])}
         barrier = threading.Barrier(2)
         results = []
 

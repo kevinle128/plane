@@ -23,8 +23,6 @@ import type {
 } from "@plane/types";
 import { APIService } from "@/services/api.service";
 
-const MAX_REPOSITORY_PAGES = 50;
-
 /**
  * API error body with the HTTP status. A body that is not JSON (for example an HTML 502 page) gives an
  * empty error code, so the caller shows the generic message.
@@ -154,28 +152,6 @@ export class AgentGitService extends APIService {
       });
   }
 
-  /**
-   * Every catalog row that matches `query`. The API pages by 100 rows; this reads each page so search
-   * and owner filters see all rows. `excluded_count` comes from the first page.
-   */
-  async listAllRepositories(
-    workspaceSlug: string,
-    query: Omit<TAgentGitRepositoryQuery, "cursor"> = {}
-  ): Promise<{ results: TAgentGitRepository[]; excluded_count?: number }> {
-    const results: TAgentGitRepository[] = [];
-    let excludedCount: number | undefined;
-    let cursor: string | undefined;
-    for (let page = 0; page < MAX_REPOSITORY_PAGES; page += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- each page needs the cursor of the previous page
-      const result = await this.listRepositories(workspaceSlug, cursor ? { ...query, cursor } : query);
-      results.push(...result.results);
-      if (page === 0) excludedCount = result.excluded_count;
-      if (!result.next_cursor) break;
-      cursor = result.next_cursor;
-    }
-    return { results, excluded_count: excludedCount };
-  }
-
   async listProjectRepositories(workspaceSlug: string, projectId: string): Promise<TProjectRepository[]> {
     return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/repositories/`)
       .then((response) => response?.data)
@@ -187,10 +163,11 @@ export class AgentGitService extends APIService {
   async addProjectRepository(
     workspaceSlug: string,
     projectId: string,
-    repositoryId: string
+    repository: Pick<TAgentGitRepository, "account_id" | "external_id">
   ): Promise<TProjectRepository> {
     return this.post(`/api/workspaces/${workspaceSlug}/projects/${projectId}/repositories/`, {
-      repository_id: repositoryId,
+      account_id: repository.account_id,
+      external_id: repository.external_id,
     })
       .then((response) => response?.data)
       .catch((error) => {

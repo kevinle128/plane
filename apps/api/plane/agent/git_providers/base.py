@@ -67,6 +67,12 @@ class RepositoryPage:
 class GitProviderClient(Protocol):
     """The operations later code may call on any provider."""
 
-    def list_repositories(
-        self, account, cursor: Optional[str] = None, deadline: Optional[float] = None
-    ) -> RepositoryPage: ...
+    def search_repositories(
+        self, account, keyword: str, cursor: Optional[str] = None, deadline: Optional[float] = None
+    ) -> RepositoryPage:
+        """One live page of at most 20 repositories that match ``keyword`` (empty lists all)."""
+        ...
+
+    def get_repository(self, account, external_id: str, deadline: Optional[float] = None) -> RepositoryInfo:
+        """One repository of ``account``; raises ``ProviderError`` when it is not inside the account."""
+        ...

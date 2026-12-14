@@ -27,14 +27,11 @@ export const agentGitProviderLabel = (provider: TAgentGitProvider) => AGENT_GIT_
 /** SWR key of the Git connections of a workspace. */
 export const agentGitConnectionsKey = (workspaceSlug: string) => `AGENT_GIT_CONNECTIONS_${workspaceSlug}`;
 
-/** SWR key of the repository catalog of a workspace. */
-export const agentGitRepositoriesKey = (workspaceSlug: string) => `AGENT_GIT_REPOSITORIES_${workspaceSlug}`;
-
 /** SWR key of the repositories of one project. */
 export const projectRepositoriesKey = (workspaceSlug: string, projectId: string) =>
   `PROJECT_REPOSITORIES_${workspaceSlug}_${projectId}`;
 
-/** SWR key of the catalog rows a project can still add. */
+/** SWR key of the repository search of a project (`new` while a project is created). */
 export const projectRepositoryCandidatesKey = (workspaceSlug: string, projectId: string) =>
   `PROJECT_REPOSITORY_CANDIDATES_${workspaceSlug}_${projectId}`;
 

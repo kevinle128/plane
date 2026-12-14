@@ -37,7 +37,6 @@ from plane.db.models import (
     ProjectIdentifier,
     ProjectMember,
     ProjectNetwork,
-    ProjectRepositoryBinding,
     ProjectUserProperty,
     State,
     DEFAULT_STATES,
@@ -264,22 +263,20 @@ class ProjectViewSet(BaseViewSet):
         workspace = Workspace.objects.get(slug=slug)
 
         project_data = {**request.data}
-        # The repository binding is not a Project field: it is validated against
-        # this workspace's catalog and stored in its own table.
         repository_request = project_data.pop("repository", None)
-        binding_fields = None
-        if repository_request is not None:
-            try:
-                binding_fields = git_connection.resolve_binding_request(workspace, repository_request)
-            except ProviderError as error:
-                return Response(error.as_response_body(), status=error.http_status)
-
         serializer = ProjectSerializer(data=project_data, context={"workspace_id": workspace.id})
         if serializer.is_valid():
+            repository = None
+            if repository_request is not None:
+                try:
+                    repository = git_connection.resolve_binding_request(workspace, repository_request)
+                except ProviderError as error:
+                    return Response(error.as_response_body(), status=error.http_status)
+
             # Project, members, states and binding are saved together, so a failure
             # never leaves a project without the binding it asked for.
             with transaction.atomic():
-                binding = self._create_project_records(request, serializer, binding_fields)
+                binding = self._create_project_records(request, serializer, repository)
 
             project = self.get_queryset().filter(pk=serializer.data["id"]).first()
 
@@ -301,7 +298,7 @@ class ProjectViewSet(BaseViewSet):
             return Response(data, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-    def _create_project_records(self, request, serializer, binding_fields):
+    def _create_project_records(self, request, serializer, repository):
         serializer.save()
 
         # Add the user as Administrator to the project
@@ -334,9 +331,9 @@ class ProjectViewSet(BaseViewSet):
             ]
         )
 
-        if binding_fields is None:
+        if repository is None:
             return None
-        return ProjectRepositoryBinding.objects.create(project=serializer.instance, **binding_fields)
+        return git_connection.create_repository_binding(serializer.instance, *repository)
 
     def partial_update(self, request, slug, pk=None):
         # try:

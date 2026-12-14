@@ -8,10 +8,11 @@ from rest_framework import status
 from plane.agent.git_providers.base import ProviderError
 from plane.agent.services import gitlab_connection
 from plane.agent.services.git_connection import binding_availability
-from plane.bgtasks.agent_git_catalog_task import refresh_catalog
 from plane.db.models import AgentGitAccount, AgentGitConnection, AgentGitRepository, ProjectRepositoryBinding
 from plane.tests.agent_git_fakes import json_response
 from plane.tests.agent_git_fixtures import (
+    repository_ref,
+    GITLAB_HOST,
     GITLAB_TOKEN,
     accounts_url,
     add_gitlab_connect_routes,
@@ -47,7 +48,7 @@ def bound_project(session_client, workspace, connection, name="Api", identifier=
         clone_url=f"{connection.base_url}/platform/api.git",
     )
     response = session_client.post(
-        projects_url(workspace.slug), project_payload(name, identifier, {"repository_id": str(row.id)}), format="json"
+        projects_url(workspace.slug), project_payload(name, identifier, {**repository_ref(row)}), format="json"
     )
     assert response.status_code == 201, response.data
     return ProjectRepositoryBinding.objects.get(project_id=response.data["id"])
@@ -85,13 +86,12 @@ class TestGitlabDisconnect:
         session_client.delete(gitlab_connection_url(workspace.slug))
         calls_before = len(fake_http.calls)
 
-        refresh_catalog(connection.id)
+        listed = session_client.get(repositories_url(workspace.slug))
 
-        assert len(fake_http.calls) == calls_before
+        assert all(call["host"] != GITLAB_HOST for call in fake_http.calls[calls_before:])
         with pytest.raises(ProviderError) as raised:
             gitlab_connection.usable_token(connection.id)
         assert (raised.value.code, raised.value.provider) == ("provider_disconnected", "gitlab")
-        listed = session_client.get(repositories_url(workspace.slug))
         assert {row["provider"] for row in listed.data["results"]} == {"github"}
         github.refresh_from_db()
         assert github.status == "connected"
@@ -131,26 +131,24 @@ class TestGitlabDisconnect:
         assert binding_availability(new_binding)["available"] is True
 
     @pytest.mark.django_db
-    def test_after_reconnect_a_403_keeps_the_connection_and_a_401_needs_reconnect(
-        self, session_client, workspace, fake_http, mock_celery
-    ):
+    def test_search_error_leaves_the_connection_unchanged(self, session_client, workspace, fake_http, mock_celery):
         connection = connected(session_client, workspace, fake_http)
         session_client.delete(gitlab_connection_url(workspace.slug))
         add_gitlab_connect_routes(fake_http)
         session_client.post(gitlab_connection_url(workspace.slug), gitlab_connect_payload(), format="json")
 
         fake_http.add("GET", PROJECTS_PATH, json_response(403, {"message": "403 Forbidden"}))
-        refresh_catalog(connection.id)
+        forbidden = session_client.get(repositories_url(workspace.slug), {"search": "api"})
         connection.refresh_from_db()
         assert connection.status == "connected"
-        assert AgentGitAccount.objects.get(connection=connection, state="attached").catalog_error == (
-            "gitlab_unexpected_response"
-        )
+        assert forbidden.status_code == status.HTTP_502_BAD_GATEWAY
+        assert forbidden.data["error"] == "gitlab_unexpected_response"
 
         fake_http.add("GET", PROJECTS_PATH, json_response(401, {"message": "401 Unauthorized"}))
-        refresh_catalog(connection.id)
+        rejected = session_client.get(repositories_url(workspace.slug), {"search": "api"})
+        assert (rejected.status_code, rejected.data["error"]) == (status.HTTP_409_CONFLICT, "gitlab_token_invalid")
         connection.refresh_from_db()
-        assert (connection.status, connection.last_error) == ("reconnect_required", "gitlab_token_invalid")
+        assert (connection.status, connection.last_error) == ("connected", "")
 
     @pytest.mark.django_db
     def test_gitlab_group_cannot_be_removed_on_its_own(self, session_client, workspace, fake_http, mock_celery):

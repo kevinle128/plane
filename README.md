@@ -70,6 +70,15 @@ Getting started with Plane is simple. Choose the setup that works best for you:
 
 See [CONTRIBUTING](./CONTRIBUTING.md)
 
+### Agent repository integrations
+
+The project repository pickers search connected GitLab groups and GitHub accounts live.
+Plane stores a repository when you add it to a project.
+
+For GitHub, set `GITHUB_APP_PRIVATE_KEY` in the API environment to the PEM private key for the same GitHub App as `GITHUB_APP_CLIENT_ID`.
+Plane uses the key to request installation tokens for repository search and selection.
+See [GitHub's installation token documentation](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app).
+
 ## ⚙️ Built with
 
 [![React Router](https://img.shields.io/badge/-React%20Router-CA4245?logo=react-router&style=for-the-badge&logoColor=white)](https://reactrouter.com/)

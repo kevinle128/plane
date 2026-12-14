@@ -5,7 +5,6 @@
  */
 
 import { useMemo, useState } from "react";
-import useSWR from "swr";
 import { Button } from "@makeplane/propel/components/button";
 import {
   Dialog,
@@ -22,21 +21,13 @@ import { Icon } from "@makeplane/propel/components/icon";
 import { IconButton } from "@makeplane/propel/components/icon-button";
 import { Input, InputGroup } from "@makeplane/propel/components/input";
 import { CloseOutline, SearchOutline } from "@makeplane/propel/icons";
-import {
-  filterRepositories,
-  getAccountTypeLabelKey,
-  getRepositoryGroupLabel,
-  groupRepositories,
-} from "@plane/blocks/agent-run";
+import { getAccountTypeLabelKey, getRepositoryGroupLabel, groupRepositories } from "@plane/blocks/agent-run";
 import { setToast } from "@plane/blocks/toast";
 import { useTranslation } from "@plane/i18n";
 import type { TAgentGitRepository } from "@plane/types";
-import {
-  AgentGitProviderIcon,
-  agentGitErrorMessage,
-  projectRepositoryCandidatesKey,
-} from "@/components/settings/integrations/git/provider-meta";
+import { AgentGitProviderIcon, agentGitErrorMessage } from "@/components/settings/integrations/git/provider-meta";
 import { AgentGitService } from "@/services/agent/git.service";
+import { useRepositorySearch } from "./use-repository-search";
 
 const agentGitService = new AgentGitService();
 
@@ -46,7 +37,7 @@ type Props = {
   workspaceSlug: string;
   projectId: string;
   projectName: string;
-  /** Called after a repository was added, so the project list and the catalog views refresh. */
+  /** Called after a repository was added, so the project list refreshes. */
   onChanged: () => Promise<unknown>;
 };
 
@@ -88,7 +79,7 @@ function CandidateRow(props: {
   );
 }
 
-/** Search the workspace catalog and add a repository to the project. Repositories the project has are hidden. */
+/** Search the Git provider live and add a repository to the project. Repositories the project has are hidden. */
 export function AddRepositoryDialog(props: Props) {
   const { isOpen, onClose, workspaceSlug, projectId, projectName, onChanged } = props;
   const { t } = useTranslation();
@@ -96,17 +87,11 @@ export function AddRepositoryDialog(props: Props) {
   // Each pending add is tracked on its own, so one finishing does not re-enable another row.
   const [addingIds, setAddingIds] = useState<ReadonlySet<string>>(() => new Set());
 
-  // Own project-scoped request: the shared workspace catalog cache still lists repositories the project has.
-  const { data, error, isLoading } = useSWR(
-    isOpen ? projectRepositoryCandidatesKey(workspaceSlug, projectId) : null,
-    () => agentGitService.listAllRepositories(workspaceSlug, { exclude_project: projectId }),
-    { revalidateOnFocus: false }
-  );
+  // Own project-scoped request: it hides the repositories this project already has.
+  const { rows, error, isLoading, isValidating, isLoaded, nextCursor, excludedCount, loadMore, mutate } =
+    useRepositorySearch({ workspaceSlug, projectId, enabled: isOpen, search });
 
-  const groups = useMemo(
-    () => groupRepositories(filterRepositories(data?.results ?? [], { search })),
-    [data?.results, search]
-  );
+  const groups = useMemo(() => groupRepositories(rows), [rows]);
 
   const handleClose = () => {
     setSearch("");
@@ -117,7 +102,17 @@ export function AddRepositoryDialog(props: Props) {
     if (addingIds.has(row.id)) return;
     setAddingIds((current) => new Set(current).add(row.id));
     try {
-      await agentGitService.addProjectRepository(workspaceSlug, projectId, row.id);
+      await agentGitService.addProjectRepository(workspaceSlug, projectId, row);
+      // The row is hidden at once without asking the provider for every loaded page again.
+      await mutate(
+        (current) =>
+          current?.map((page, index) => ({
+            ...page,
+            results: page.results.filter((candidate) => candidate.id !== row.id),
+            ...(index === 0 ? { excluded_count: (page.excluded_count ?? 0) + 1 } : {}),
+          })),
+        { revalidate: false }
+      );
       await onChanged();
     } catch (addError) {
       setToast({ type: "error", title: agentGitErrorMessage(t, addError) });
@@ -177,7 +172,7 @@ export function AddRepositoryDialog(props: Props) {
                     {t("agent_git.repository.load_error")}
                   </p>
                 )}
-                {!isLoading && !error && groups.length === 0 && (
+                {!isLoading && !error && !nextCursor && groups.length === 0 && (
                   <p className="px-3 py-2 text-caption-sm-regular text-tertiary">{t("agent_git.repository.empty")}</p>
                 )}
                 {groups.map((group) =>
@@ -202,12 +197,24 @@ export function AddRepositoryDialog(props: Props) {
                     </div>
                   ))
                 )}
+                {nextCursor && (
+                  <div className="flex justify-center p-2">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      stretch="auto"
+                      label={t("load_more")}
+                      loading={isValidating}
+                      onClick={() => void loadMore()}
+                    />
+                  </div>
+                )}
               </div>
-              {data && (
+              {isLoaded && (
                 <p className="text-caption-sm-regular text-tertiary">
                   {t("agent_git.project_repositories.hidden_note", {
                     project: projectName,
-                    count: data.excluded_count ?? 0,
+                    count: excludedCount,
                   })}
                 </p>
               )}

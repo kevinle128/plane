@@ -24,11 +24,12 @@ GITHUB_REFRESH_TOKEN = "ghr_REFRESH_TOKEN_VALUE_0001"
 GITHUB_DEVICE_CODE = "device-code-secret-0001"
 GITHUB_CLIENT_SECRET = "github-app-client-secret-0001"
 
-AGENT_LOGGERS = ("plane.agent", "plane.app.views.agent", "plane.bgtasks.agent_git_catalog_task")
+AGENT_LOGGERS = ("plane.agent", "plane.app.views.agent")
 
 
 @pytest.fixture
 def fake_http(mocker):
+    mocker.patch("plane.agent.services.github_connection.installation_token", return_value="installation-test")
     return install_fake_http(mocker)
 
 
@@ -175,17 +176,11 @@ def github_repository(repo_id, full_name, private=True, default_branch="main"):
     }
 
 
-def github_repositories_page(*repositories, next_page=None):
+def github_search_page(*repositories, next_page=None):
     headers = {}
     if next_page:
-        headers["Link"] = (
-            f'<https://api.github.com/user/installations/111/repositories?per_page=100&page={next_page}>; rel="next"'
-        )
-    return json_response(200, {"total_count": len(repositories), "repositories": list(repositories)}, headers=headers)
-
-
-def github_installation_repositories_path(installation_id=111):
-    return f"api.github.com/user/installations/{installation_id}/repositories"
+        headers["Link"] = f'<https://api.github.com/search/repositories?per_page=20&page={next_page}>; rel="next"'
+    return json_response(200, {"total_count": len(repositories), "items": list(repositories)}, headers=headers)
 
 
 def accounts_url(slug, provider="github", account_id=None, action=None):
@@ -193,6 +188,12 @@ def accounts_url(slug, provider="github", account_id=None, action=None):
     if account_id is None:
         return f"{base}{action}/" if action else base
     return f"{base}{account_id}/{action}/" if action else f"{base}{account_id}/"
+
+
+def repository_ref(row):
+    """The request fields that name one provider repository (the account and the provider repository ID)."""
+    external_id = row.full_name if row.provider == "github" else row.external_id
+    return {"account_id": str(row.account_id), "external_id": external_id}
 
 
 def repositories_url(slug):
@@ -204,6 +205,7 @@ def make_catalog(workspace, connected_by, provider="github", host="github.com", 
 
     ``repositories`` is a list of ``(external_id, full_name)`` tuples.
     """
+    from plane.agent.services.git_connection import encrypt_secret
     from plane.db.models import AgentGitAccount, AgentGitConnection, AgentGitRepository
 
     connection = AgentGitConnection.objects.filter(workspace=workspace, provider=provider).first()
@@ -214,6 +216,7 @@ def make_catalog(workspace, connected_by, provider="github", host="github.com", 
             base_url=f"https://{host}",
             host=host,
             status="connected",
+            access_token=encrypt_secret("catalog-fixture", provider),
             connected_by=connected_by,
             account_login="octo-admin",
         )

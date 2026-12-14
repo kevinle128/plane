@@ -13,10 +13,15 @@ here turn that into an explicit failure, so a connection never becomes
 import logging
 import uuid
 
+# Django imports
+from django.db import transaction
+
 # Module imports
+from plane.agent.git_providers import client_for
 from plane.agent.git_providers.base import ProviderError
 from plane.agent.services.branch_name import is_valid_ref_name
 from plane.db.models import (
+    AgentGitAccount,
     AgentGitAccountState,
     AgentGitConnection,
     AgentGitConnectionStatus,
@@ -69,6 +74,18 @@ def mark_reconnect_required(connection, reason):
     return ProviderError("provider_reconnect_required", connection.provider, reason, http_status=409)
 
 
+TOKEN_INVALID_CODES = {"github_token_invalid", "gitlab_token_invalid"}
+
+
+def record_token_invalid(connection, error):
+    """Set ``reconnect_required`` when a provider call showed that the stored token is no longer valid."""
+    if error.code not in TOKEN_INVALID_CODES:
+        return
+    with transaction.atomic():
+        locked = AgentGitConnection.objects.select_for_update().get(pk=connection.pk)
+        mark_reconnect_required(locked, error.code)
+
+
 def clear_tokens(connection):
     connection.access_token = ""
     connection.refresh_token = ""
@@ -116,63 +133,65 @@ def binding_availability(binding):
 
 
 def resolve_binding_request(workspace, repository, project=None):
-    """Validate a ``repository`` request that binds a catalog row to a project.
+    """Read a repository from its attached account and prepare its binding fields.
 
-    Only the catalog row ID and an optional ``base_ref`` are read. Provider,
-    host, IDs and URLs always come from this workspace's catalog row, so
-    other client-supplied fields are ignored. With ``project`` set, the
-    request is refused when that project already has the repository. A
-    repository may be bound to many projects. Returns the binding field values.
+    The provider verifies the repository's scope. With a project, this also
+    rejects a repository that already belongs to that project.
     """
     if not isinstance(repository, dict):
         raise ProviderError("invalid_repository", "", http_status=400)
     try:
-        repository_id = uuid.UUID(str(repository.get("repository_id")))
+        account_id = uuid.UUID(str(repository.get("account_id")))
     except ValueError:
         raise ProviderError("invalid_repository", "", http_status=400)
+    external_id = repository.get("external_id")
+    if not isinstance(external_id, str) or not external_id.strip():
+        raise ProviderError("invalid_repository", "", http_status=400)
 
-    row = (
-        AgentGitRepository.objects.select_related("account", "account__connection")
-        .filter(pk=repository_id, workspace=workspace)
-        .first()
-    )
-    if row is None:
+    account = AgentGitAccount.objects.select_related("connection").filter(pk=account_id, workspace=workspace).first()
+    if account is None:
         raise ProviderError("repository_not_found", "", http_status=404)
-    _ensure_connected_admin(row.account.connection)
-    blocked = status_error(row.account.connection)
+    connection = account.connection
+    _ensure_connected_admin(connection)
+    blocked = status_error(connection)
     if blocked is not None:
         blocked.detail = ""
         raise blocked
-    if row.account.state != AgentGitAccountState.ATTACHED:
-        raise ProviderError("repository_unavailable", row.provider, http_status=409)
+    if account.state != AgentGitAccountState.ATTACHED:
+        raise ProviderError("repository_unavailable", account.provider, http_status=409)
+
+    try:
+        info = client_for(account).get_repository(account, external_id.strip())
+    except ProviderError as error:
+        record_token_invalid(connection, error)
+        raise
 
     requested_ref = repository.get("base_ref")
-    base_ref = requested_ref or row.default_branch
+    base_ref = requested_ref or info.default_branch
     if not is_valid_ref_name(base_ref):
         # Without an explicit ref the repository itself is the problem, not the request.
         code = "invalid_base_ref" if requested_ref else "invalid_default_branch"
-        raise ProviderError(code, row.provider, http_status=400)
+        raise ProviderError(code, account.provider, http_status=400)
 
-    connection = row.account.connection
     if (
         project is not None
         and ProjectRepositoryBinding.objects.filter(
-            project=project, provider=row.provider, host=connection.host, external_repository_id=row.external_id
+            project=project, provider=account.provider, host=connection.host, external_repository_id=info.external_id
         ).exists()
     ):
-        raise ProviderError("repository_already_in_project", row.provider, http_status=409)
+        raise ProviderError("repository_already_in_project", account.provider, http_status=409)
     return {
         "workspace": workspace,
-        "account": row.account,
-        "provider": row.provider,
+        "account": account,
+        "provider": account.provider,
         "host": connection.host,
-        "external_repository_id": row.external_id,
-        "full_name": row.full_name,
-        "clone_url": row.clone_url,
-        "web_url": row.web_url,
-        "default_branch": row.default_branch,
+        "external_repository_id": info.external_id,
+        "full_name": info.full_name,
+        "clone_url": info.clone_url,
+        "web_url": info.web_url,
+        "default_branch": info.default_branch,
         "base_ref": base_ref,
-    }
+    }, info
 
 
 def primary_binding(project_id):
@@ -246,3 +265,23 @@ def change_request_policy(workspace_id, provider):
     if policy is None:
         policy = AgentGitPolicy(workspace_id=workspace_id, provider=provider)
     return {"provider": provider, **{name: getattr(policy, name) for name in POLICY_FIELDS}}
+
+
+def create_repository_binding(project, fields, info):
+    """Store the repository and binding in the caller's transaction."""
+    account = fields["account"]
+    AgentGitRepository.objects.update_or_create(
+        account=account,
+        external_id=info.external_id,
+        defaults={
+            "workspace_id": account.workspace_id,
+            "provider": account.provider,
+            "full_name": info.full_name,
+            "owner_login": info.owner_login,
+            "private": info.private,
+            "default_branch": info.default_branch,
+            "clone_url": info.clone_url,
+            "web_url": info.web_url,
+        },
+    )
+    return ProjectRepositoryBinding.objects.create(project=project, **fields)

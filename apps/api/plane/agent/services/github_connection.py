@@ -16,6 +16,9 @@ import os
 from dataclasses import dataclass
 from datetime import timedelta
 
+# Third party imports
+import jwt
+
 # Django imports
 from django.db import IntegrityError, transaction
 from django.utils import timezone
@@ -95,6 +98,36 @@ def app_credentials():
         client_secret=_configured_value(GITHUB_APP_CLIENT_SECRET),
         slug=_configured_value(GITHUB_APP_SLUG),
     )
+
+
+def installation_token(account, deadline=None):
+    client_id = _configured_value(GITHUB_APP_CLIENT_ID)
+    private_key = os.environ.get("GITHUB_APP_PRIVATE_KEY", "")
+    if not client_id or not private_key:
+        raise ProviderError(
+            "github_app_not_configured",
+            PROVIDER,
+            "Set GITHUB_APP_CLIENT_ID and GITHUB_APP_PRIVATE_KEY.",
+            http_status=409,
+        )
+    now = int(timezone.now().timestamp())
+    try:
+        app_jwt = jwt.encode({"iss": client_id, "iat": now - 60, "exp": now + 540}, private_key, algorithm="RS256")
+    except (ValueError, jwt.PyJWTError):
+        raise ProviderError("github_app_not_configured", PROVIDER, "Check GITHUB_APP_PRIVATE_KEY.", http_status=409)
+    response = http.request(
+        "POST",
+        f"{GITHUB_API_URL}/app/installations/{account.external_id}/access_tokens",
+        provider=PROVIDER,
+        headers=api_headers(app_jwt),
+        deadline=deadline,
+    )
+    if response.status_code != 201:
+        raise _unexpected(response)
+    token = response.json_object().get("token")
+    if not isinstance(token, str) or not token:
+        raise unexpected_body("installation token")
+    return token
 
 
 def install_url():
