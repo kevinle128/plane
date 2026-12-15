@@ -20,12 +20,39 @@ from mcp.server.mcpserver.exceptions import ToolError
 from plane_mcp import config
 
 SIGN_IN_MESSAGE = "Sign in to Plane. Open Settings, Plugins, Plane, then choose Sign in with VTC."
-NO_ACCESS_MESSAGE = "Not found, or you have no access."
-RATE_LIMIT_MESSAGE = "Plane rate limit reached; try again in a minute."
+NOT_FOUND_MESSAGE = "Not found, or not visible to you."
+RATE_LIMIT_MESSAGE = "Plane rate limit reached; try again later."
 UNAVAILABLE_MESSAGE = "Plane is not available. Try again later."
 
 API_PREFIX = "/api/v1/"
 MAX_PAGES = 10
+
+
+class ForbiddenError(ToolError):
+    """Plane answered 403: the roles of the caller do not allow the action."""
+
+    def __init__(self, action: str | None = None, project: str | None = None):
+        if action:
+            where = f" in project {project}" if project else ""
+            super().__init__(f"Plane refused: you cannot {action}{where}.")
+        else:
+            super().__init__("Plane refused this request.")
+
+
+class NotFoundError(ToolError):
+    """Plane answered 404. Plane also answers 404 to a restricted guest on the task of another user."""
+
+    def __init__(self):
+        super().__init__(NOT_FOUND_MESSAGE)
+
+
+class RateLimitError(ToolError):
+    """Plane answered 429."""
+
+    def __init__(self, retry_after: int | None = None):
+        suffix = f" Retry after {retry_after} seconds." if retry_after is not None else ""
+        super().__init__(RATE_LIMIT_MESSAGE + suffix)
+        self.retry_after = retry_after
 
 
 class ExistingTaskError(ToolError):
@@ -48,10 +75,19 @@ def uuid_segment(value: str) -> str:
 
 
 class PlaneApi:
-    def __init__(self, api_key: str):
+    def __init__(self, api_key: str, action: str | None = None, project: str | None = None):
+        # The action and project only word the error when Plane answers 403.
+        self._action = action
+        self._project = project
         self._session = requests.Session()
         # The key lives only in this header; no message or log carries it.
         self._session.headers.update({"X-Api-Key": api_key, "Accept": "application/json"})
+
+    def scope(self, action: str, project: str | None = None) -> "PlaneApi":
+        """Name the action and project that a 403 answer refers to. Returns self."""
+        self._action = action
+        self._project = project
+        return self
 
     def get(self, path: str, params: dict[str, Any] | None = None) -> Any:
         return self._request("GET", path, params=params)
@@ -61,6 +97,19 @@ class PlaneApi:
 
     def patch(self, path: str, json_body: dict[str, Any]) -> Any:
         return self._request("PATCH", path, json_body=json_body)
+
+    def delete(self, path: str) -> Any:
+        return self._request("DELETE", path)
+
+    def get_location(self, path: str, params: dict[str, Any] | None = None) -> str:
+        """Return the Location header of a redirect answer, without following it.
+
+        The redirect points to storage; the key never goes there.
+        """
+        location = self._request("GET", path, params=params, redirect_ok=True)
+        if not isinstance(location, str):
+            raise ToolError(UNAVAILABLE_MESSAGE)
+        return location
 
     def get_all(self, path: str, params: dict[str, Any] | None = None) -> list[Any]:
         """Return the results of every page of a paginated list, up to MAX_PAGES pages."""
@@ -74,7 +123,7 @@ class PlaneApi:
             query["cursor"] = page["next_cursor"]
         return results
 
-    def _request(self, method: str, path: str, params=None, json_body=None) -> Any:
+    def _request(self, method: str, path: str, params=None, json_body=None, redirect_ok: bool = False) -> Any:
         if not path.startswith(API_PREFIX):
             raise ValueError("Only /api/v1/ paths are allowed.")
         try:
@@ -97,12 +146,16 @@ class PlaneApi:
                 return response.json()
             except ValueError:
                 raise ToolError(UNAVAILABLE_MESSAGE) from None
+        if redirect_ok and status in (301, 302, 303, 307, 308) and response.headers.get("Location"):
+            return response.headers["Location"]
         if status == 401:
             raise ToolError(SIGN_IN_MESSAGE)
-        if status in (403, 404):
-            raise ToolError(NO_ACCESS_MESSAGE)
+        if status == 403:
+            raise ForbiddenError(self._action, self._project)
+        if status == 404:
+            raise NotFoundError()
         if status == 429:
-            raise ToolError(RATE_LIMIT_MESSAGE)
+            raise RateLimitError(_retry_after(response))
         if status == 400:
             raise ToolError(f"Plane rejected the request: {_error_text(response)}")
         if status == 409 and method == "POST" and path.endswith("/work-items/"):
@@ -125,3 +178,8 @@ def _error_text(response: requests.Response) -> str:
     except ValueError:
         return "invalid request"
     return json.dumps(body, ensure_ascii=False)[:1000]
+
+
+def _retry_after(response: requests.Response) -> int | None:
+    value = response.headers.get("Retry-After", "").strip()
+    return int(value) if value.isdigit() else None

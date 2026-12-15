@@ -34,7 +34,7 @@ from plane.db.models import (
     WorkspaceMember,
 )
 from plane_mcp import config, server
-from plane_mcp.plane_api import NO_ACCESS_MESSAGE, SIGN_IN_MESSAGE
+from plane_mcp.plane_api import NOT_FOUND_MESSAGE, SIGN_IN_MESSAGE
 
 REMOTE = "git@github.com:plane-mini/api.git"
 
@@ -266,7 +266,7 @@ class TestGetPlaneTask:
 
     def test_unknown_key_says_not_found_or_no_access(self, mcp_env, workspace, project):
         assert error_text(call_tool("get_plane_task", {"key": "TP-9999", "workspace_slug": workspace.slug})) == (
-            f"Error executing tool get_plane_task: {NO_ACCESS_MESSAGE}"
+            f"Error executing tool get_plane_task: {NOT_FOUND_MESSAGE}"
         )
 
     def test_a_key_with_a_unicode_project_identifier_is_found(self, mcp_env, workspace, create_user):
@@ -334,7 +334,7 @@ class TestGetPlaneTask:
         with patch.object(server, "_api_key", lambda ctx: guest_token.token):
             result = call_tool("get_plane_task", {"key": f"TP-{task.sequence_id}", "workspace_slug": workspace.slug})
 
-        assert NO_ACCESS_MESSAGE in error_text(result)
+        assert NOT_FOUND_MESSAGE in error_text(result)
 
 
 @pytest.mark.contract
@@ -442,7 +442,9 @@ class TestCreatePlaneTask:
     def test_a_project_the_caller_cannot_access_is_refused(self, mcp_env, workspace, project, states, create_user):
         ProjectMember.objects.filter(project=project, member=create_user).delete()
 
-        assert NO_ACCESS_MESSAGE in error_text(self.create(workspace, project))
+        assert f"Plane refused: you cannot create tasks in project {project.id}." in error_text(
+            self.create(workspace, project)
+        )
         assert Issue.objects.filter(project=project).count() == 0
 
     def test_a_failed_project_lookup_creates_no_task(self, mcp_env, workspace, project, states, labels, monkeypatch):
@@ -450,7 +452,7 @@ class TestCreatePlaneTask:
 
         def get(self, path, params=None):
             if path.endswith(f"/projects/{project.id}/"):
-                raise ToolError("Plane rate limit reached; try again in a minute.")
+                raise ToolError("Plane rate limit reached; try again later.")
             return original_get(self, path, params)
 
         monkeypatch.setattr(server.PlaneApi, "get", get)
@@ -538,7 +540,7 @@ class TestListPlaneModules:
         enable_modules(project)
         ProjectMember.objects.filter(project=project, member=create_user).delete()
 
-        assert NO_ACCESS_MESSAGE in error_text(
+        assert f"Plane refused: you cannot read modules in project {project.id}." in error_text(
             call_tool("list_plane_modules", {"workspace_slug": workspace.slug, "project_id": str(project.id)})
         )
 
@@ -599,7 +601,7 @@ class TestCreatePlaneTaskModule:
         other = Project.objects.create(name="Other", identifier="OT", workspace=workspace)
         foreign = Module.objects.create(name="Foreign", project=other, workspace=workspace)
 
-        assert NO_ACCESS_MESSAGE in error_text(self.create(workspace, project, module_id=str(foreign.id)))
+        assert NOT_FOUND_MESSAGE in error_text(self.create(workspace, project, module_id=str(foreign.id)))
         assert Issue.objects.filter(project=project).count() == 0
 
     def test_an_archived_module_creates_nothing(self, mcp_env, workspace, project, states, labels):
@@ -607,7 +609,7 @@ class TestCreatePlaneTaskModule:
             name="Old", project=project, workspace=workspace, archived_at="2026-01-01T00:00:00Z"
         )
 
-        assert NO_ACCESS_MESSAGE in error_text(self.create(workspace, project, module_id=str(module.id)))
+        assert NOT_FOUND_MESSAGE in error_text(self.create(workspace, project, module_id=str(module.id)))
         assert Issue.objects.filter(project=project).count() == 0
 
     def test_a_project_without_modules_enabled_creates_nothing(self, mcp_env, workspace, project, states, labels):
@@ -630,7 +632,7 @@ class TestCreatePlaneTaskModule:
 
         def post(self, path, json_body, params=None):
             if path.endswith("/module-issues/"):
-                raise ToolError("Plane rate limit reached; try again in a minute.")
+                raise ToolError("Plane rate limit reached; try again later.")
             return original_post(self, path, json_body, params)
 
         monkeypatch.setattr(server.PlaneApi, "post", post)
@@ -725,7 +727,7 @@ class TestRevokedKey:
 
         assert mcp_env.token not in error_text(call_tool("search_plane_tasks", {"remote": REMOTE}))
 
-    def test_unknown_workspace_is_not_found(self, mcp_env, project):
-        assert NO_ACCESS_MESSAGE in error_text(
+    def test_unknown_workspace_is_refused(self, mcp_env, project):
+        assert "Plane refused: you cannot read this task." in error_text(
             call_tool("get_plane_task", {"key": "TP-1", "workspace_slug": f"no-{uuid4().hex[:6]}"})
         )

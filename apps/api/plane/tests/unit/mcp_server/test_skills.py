@@ -69,23 +69,83 @@ class TestSkillFiles:
         assert "Never delete" in text
 
 
+EXISTING_TOOLS = {
+    "search_plane_tasks",
+    "get_plane_task",
+    "list_plane_modules",
+    "create_plane_task",
+    "create_plane_module",
+    "get_plane_module",
+    "add_plane_task_relation",
+    "update_plane_task",
+    "get_skill",
+}
+READ_ONLY_TOOLS = {
+    "list_plane_states",
+    "list_plane_task_comments",
+    "list_plane_projects",
+    "list_plane_labels",
+    "list_plane_members",
+    "list_plane_cycles",
+    "list_plane_task_links",
+    "get_plane_task_activity",
+    "list_plane_task_attachments",
+    "get_plane_task_attachment",
+    "search_plane_tasks",
+    "get_plane_task",
+    "list_plane_modules",
+    "get_plane_module",
+    "get_skill",
+}
+DESTRUCTIVE_TOOLS = {"delete_plane_task", "delete_plane_task_link"}
+EXPECTED_TOOLS = (
+    EXISTING_TOOLS
+    | READ_ONLY_TOOLS
+    | DESTRUCTIVE_TOOLS
+    | {
+        "add_plane_task_comment",
+        "update_plane_task_comment",
+        "join_plane_project",
+        "create_plane_cycle",
+        "add_plane_tasks_to_cycle",
+        "remove_plane_task_from_cycle",
+        "add_plane_tasks_to_module",
+        "remove_plane_task_from_module",
+        "add_plane_task_link",
+        "create_plane_tasks",
+    }
+)
+
+
 @pytest.mark.unit
 class TestServerSurface:
     def test_tools_list_has_the_supported_tools(self):
         async def check(client):
             return {tool.name for tool in (await client.list_tools()).tools}
 
-        assert run_with_client(check) == {
-            "search_plane_tasks",
-            "get_plane_task",
-            "list_plane_modules",
-            "create_plane_task",
-            "create_plane_module",
-            "get_plane_module",
-            "add_plane_task_relation",
-            "update_plane_task",
-            "get_skill",
-        }
+        assert run_with_client(check) == EXPECTED_TOOLS
+
+    def test_server_instructions_name_every_tool(self):
+        async def check(client):
+            return client.instructions
+
+        text = run_with_client(check)
+
+        assert [name for name in EXPECTED_TOOLS if name not in text] == []
+
+    def test_every_tool_is_marked_read_only_or_not(self):
+        async def check(client):
+            return {tool.name: tool.annotations for tool in (await client.list_tools()).tools}
+
+        annotations = run_with_client(check)
+
+        for name in READ_ONLY_TOOLS:
+            assert annotations[name].read_only_hint is True, name
+        for name in DESTRUCTIVE_TOOLS:
+            assert annotations[name].destructive_hint is True, name
+        for name in EXPECTED_TOOLS - READ_ONLY_TOOLS - DESTRUCTIVE_TOOLS:
+            assert annotations[name].read_only_hint is False, name
+            assert annotations[name].destructive_hint is False, name
 
     def test_server_instructions_name_all_skills(self):
         async def check(client):

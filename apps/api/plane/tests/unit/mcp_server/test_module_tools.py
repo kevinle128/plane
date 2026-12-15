@@ -2,12 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
-from collections import defaultdict, deque
-from json import dumps
-from urllib.parse import urlsplit
-
 import pytest
-import requests
 
 from .rpc import legacy_call
 
@@ -29,29 +24,6 @@ MEMBERSHIP_PATH = f"{MODULE_PATH}/module-issues/"
 MODULE_DATA = {"id": MODULE, "name": "Roadmap", "status": "planned"}
 EXTERNAL_ID = f"{MODULE}:P1"
 BLOCKER = {"project_id": PROJECT, "issue_id": PARENT}
-
-
-@pytest.fixture
-def plane_http(monkeypatch):
-    responses = defaultdict(deque)
-    calls = []
-
-    def request(session, method, url, *, params, json, **kwargs):
-        path = urlsplit(url).path
-        calls.append((method, path, dict(params or {}), json))
-        assert session.headers["X-Api-Key"] == "good-key"
-        assert responses[method, path], f"Unexpected Plane request: {method} {path}"
-        status, body = responses[method, path].popleft()
-        response = requests.Response()
-        response.status_code = status
-        response._content = dumps(body).encode("utf-8")
-        return response
-
-    def queue(method, path, body, status=200):
-        responses[method, path].append((status, body))
-
-    monkeypatch.setattr(requests.Session, "request", request)
-    return queue, calls
 
 
 @pytest.fixture
