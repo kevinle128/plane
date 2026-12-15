@@ -65,8 +65,18 @@ SKILLS_BY_URI: dict[str, Skill] = {skill.uri: skill for skill in SKILLS.values()
 
 def instructions() -> str:
     lines = [
-        "Plane MCP. Tools: search_plane_tasks, get_plane_task, list_plane_modules, create_plane_task, "
-        "create_plane_module, get_plane_module, add_plane_task_relation, update_plane_task, get_skill.",
+        "Plane MCP. Every tool calls Plane with your key, so Plane applies your roles, as in the web app.",
+        "Tasks: search_plane_tasks, get_plane_task, create_plane_task, create_plane_tasks, update_plane_task, "
+        "delete_plane_task, list_plane_states, add_plane_task_relation.",
+        "Comments: list_plane_task_comments, add_plane_task_comment, update_plane_task_comment.",
+        "Projects: list_plane_projects, join_plane_project, list_plane_labels, list_plane_members.",
+        "Modules: list_plane_modules, create_plane_module, get_plane_module, add_plane_tasks_to_module, "
+        "remove_plane_task_from_module.",
+        "Cycles: list_plane_cycles, create_plane_cycle, add_plane_tasks_to_cycle, remove_plane_task_from_cycle.",
+        "Links and history: list_plane_task_links, add_plane_task_link, delete_plane_task_link, "
+        "get_plane_task_activity.",
+        "Attachments: list_plane_task_attachments, get_plane_task_attachment.",
+        "Skills: get_skill.",
         "Skills (load one with the Skills extension, or call get_skill(name) and follow the text):",
         *(f"- {skill.name}: {skill.description}" for skill in SKILLS.values()),
     ]

@@ -42,6 +42,7 @@ from plane.bgtasks.webhook_task import model_activity, webhook_activity
 from plane.utils.exception_logger import log_exception
 from .base import BaseAPIView
 from plane.utils.host import base_host
+from plane.utils.project_join import ProjectJoinNotAllowed, join_projects
 from plane.utils.order_queryset import PROJECT_ORDER_BY_ALLOWLIST, sanitize_order_by
 from plane.api.serializers import (
     ProjectSerializer,
@@ -819,3 +820,24 @@ class ProjectSummaryAPIEndpoint(BaseAPIView):
             return {field: 0 for field in requested_fields}
         # Return the result as a dictionary
         return {field: query_result[_annotation_name(field)] for field in requested_fields}
+
+
+class ProjectJoinAPIEndpoint(BaseAPIView):
+    """The Join button of the web app, reached with an API key."""
+
+    permission_classes = [WorkSpaceAdminPermission]
+
+    def post(self, request, slug, project_id):
+        """Join a project
+
+        Join the project as the signed-in user, with the workspace role. This calls the same function as the
+        Join button of the web app, so both apply the same rules: only a workspace admin or member may join,
+        and only a workspace admin may join a private project.
+        """
+        if not Project.objects.filter(pk=project_id, workspace__slug=slug).exists():
+            return Response({"error": "Project not found"}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            join_projects(request.user, slug, [project_id])
+        except ProjectJoinNotAllowed as error:
+            return Response({"error": str(error)}, status=status.HTTP_403_FORBIDDEN)
+        return Response({"message": "Projects joined successfully"}, status=status.HTTP_201_CREATED)

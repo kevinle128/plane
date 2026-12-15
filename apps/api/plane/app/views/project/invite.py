@@ -29,11 +29,9 @@ from plane.db.models import (
     Workspace,
     ProjectMemberInvite,
     WorkspaceMember,
-    Project,
-    ProjectUserProperty,
 )
-from plane.db.models.project import ProjectNetwork
 from plane.utils.host import base_host
+from plane.utils.project_join import ProjectJoinNotAllowed, join_projects
 
 
 class ProjectInvitationsViewset(BaseViewSet):
@@ -145,58 +143,10 @@ class UserProjectInvitationsViewset(BaseViewSet):
     def create(self, request, slug):
         project_ids = request.data.get("project_ids", [])
 
-        # Get the workspace user role
-        workspace_member = WorkspaceMember.objects.get(member=request.user, workspace__slug=slug, is_active=True)
-
-        # Get all the projects
-        projects = Project.objects.filter(id__in=project_ids, workspace__slug=slug).only("id", "network")
-        # Check if user has permission to join each project
-        for project in projects:
-            if project.network == ProjectNetwork.SECRET.value and workspace_member.role != ROLE.ADMIN.value:
-                return Response(
-                    {"error": "Only workspace admins can join private project"},
-                    status=status.HTTP_403_FORBIDDEN,
-                )
-
-        workspace_role = workspace_member.role
-        workspace = workspace_member.workspace
-
-        # Membership writes use only the project IDs validated above: projects in
-        # this workspace that passed the network check.
-        validated_project_ids = [str(p.id) for p in projects]
-
-        # If the user was already part of the project, reactivate them with the
-        # same role a new joiner gets; a previous project role is not restored.
-        _ = ProjectMember.objects.filter(
-            workspace__slug=slug, project_id__in=validated_project_ids, member=request.user, is_active=False
-        ).update(is_active=True, role=workspace_role, updated_by=request.user, updated_at=timezone.now())
-
-        ProjectMember.objects.bulk_create(
-            [
-                ProjectMember(
-                    project_id=project_id,
-                    member=request.user,
-                    role=workspace_role,
-                    workspace=workspace,
-                    created_by=request.user,
-                )
-                for project_id in validated_project_ids
-            ],
-            ignore_conflicts=True,
-        )
-
-        ProjectUserProperty.objects.bulk_create(
-            [
-                ProjectUserProperty(
-                    project_id=project_id,
-                    user=request.user,
-                    workspace=workspace,
-                    created_by=request.user,
-                )
-                for project_id in validated_project_ids
-            ],
-            ignore_conflicts=True,
-        )
+        try:
+            join_projects(request.user, slug, project_ids)
+        except ProjectJoinNotAllowed as error:
+            return Response({"error": str(error)}, status=status.HTTP_403_FORBIDDEN)
 
         return Response({"message": "Projects joined successfully"}, status=status.HTTP_201_CREATED)
 

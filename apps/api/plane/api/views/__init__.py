@@ -8,6 +8,7 @@ from .project import (
     ProjectDetailAPIEndpoint,
     ProjectArchiveUnarchiveAPIEndpoint,
     ProjectSummaryAPIEndpoint,
+    ProjectJoinAPIEndpoint,
 )
 
 from .state import (

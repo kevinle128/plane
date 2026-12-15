@@ -128,6 +128,9 @@ class FakeApi:
     def __init__(self, api_key):
         FakeApi.seen_keys.append(api_key)
 
+    def scope(self, action, project=None):
+        return self
+
     def get(self, path, params=None):
         if path == "/api/v1/users/me/repository-projects/":
             return []

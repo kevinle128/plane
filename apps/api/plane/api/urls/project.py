@@ -10,6 +10,7 @@ from plane.api.views import (
     ProjectDetailAPIEndpoint,
     ProjectArchiveUnarchiveAPIEndpoint,
     ProjectSummaryAPIEndpoint,
+    ProjectJoinAPIEndpoint,
 )
 
 urlpatterns = [
@@ -27,6 +28,11 @@ urlpatterns = [
         "workspaces/<str:slug>/projects/<uuid:pk>/",
         ProjectDetailAPIEndpoint.as_view(http_method_names=["get", "patch", "delete"]),
         name="project",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/join/",
+        ProjectJoinAPIEndpoint.as_view(http_method_names=["post"]),
+        name="project-join",
     ),
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/archive/",

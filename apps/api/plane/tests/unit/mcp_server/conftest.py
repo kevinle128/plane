@@ -10,10 +10,14 @@ lifespan to start the session manager, so the tests talk to a running server.
 
 import threading
 import time
+from collections import defaultdict, deque
 from dataclasses import dataclass
+from json import dumps
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
+import requests
 import uvicorn
 
 from plane_mcp import auth, server
@@ -74,3 +78,32 @@ def valid_keys(monkeypatch, running_server):
 def http():
     with httpx.Client(timeout=15) as client:
         yield client
+
+
+@pytest.fixture
+def plane_http(monkeypatch):
+    """Answer the calls of the tools to Plane from a queue, so no Plane is needed.
+
+    ``queue(method, path, body, status=200, headers=None)`` adds one answer; ``calls`` lists
+    ``(method, path, params, json)`` of every request that was sent.
+    """
+    responses = defaultdict(deque)
+    calls = []
+
+    def request(session, method, url, *, params, json, **kwargs):
+        path = urlsplit(url).path
+        calls.append((method, path, dict(params or {}), json))
+        assert session.headers["X-Api-Key"] == "good-key"
+        assert responses[method, path], f"Unexpected Plane request: {method} {path}"
+        status, body, headers = responses[method, path].popleft()
+        response = requests.Response()
+        response.status_code = status
+        response._content = b"" if body is None else dumps(body).encode("utf-8")
+        response.headers.update(headers or {})
+        return response
+
+    def queue(method, path, body, status=200, headers=None):
+        responses[method, path].append((status, body, headers))
+
+    monkeypatch.setattr(requests.Session, "request", request)
+    return queue, calls
