@@ -4,7 +4,12 @@
 
 from django.urls import path
 
-from plane.api.views import AgentMemoryWebhookEndpoint, AgentSessionRecapEndpoint, GitEventHubWebhookEndpoint
+from plane.api.views import (
+    AgentMemoryWebhookEndpoint,
+    AgentSessionRecapEndpoint,
+    GitEventHubWebhookEndpoint,
+    OcrWebhookEndpoint,
+)
 
 urlpatterns = [
     path(
@@ -16,6 +21,11 @@ urlpatterns = [
         "integrations/git-event-hub/webhook/<str:slug>/",
         GitEventHubWebhookEndpoint.as_view(),
         name="git-event-hub-webhook",
+    ),
+    path(
+        "integrations/ocr/webhook/<str:slug>/",
+        OcrWebhookEndpoint.as_view(),
+        name="ocr-webhook",
     ),
     path(
         "workspaces/<str:slug>/agent-sessions/<str:session_id>/recap/",

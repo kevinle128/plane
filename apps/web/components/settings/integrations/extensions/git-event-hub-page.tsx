@@ -8,7 +8,6 @@ import { useEffect, useRef, useState } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
 import useSWR, { mutate as mutateGlobal } from "swr";
-import { Avatar } from "@makeplane/propel/components/avatar";
 import { Badge } from "@makeplane/propel/components/badge";
 import { Button } from "@makeplane/propel/components/button";
 import { Checkbox } from "@makeplane/propel/components/checkbox";
@@ -25,7 +24,7 @@ import { mergeRequestRef } from "@plane/blocks/agent-session";
 import { setToast } from "@plane/blocks/toast";
 import { useTranslation } from "@plane/i18n";
 import type { TGitEventHubDelivery, TGitEventHubExtension, TGitEventHubKind, TGitEventHubProvider } from "@plane/types";
-import { calculateTimeAgo, getFileURL, renderFormattedDate, renderFormattedTime } from "@plane/utils";
+import { renderFormattedDate, renderFormattedTime } from "@plane/utils";
 import { SettingsHeading } from "@/components/settings/heading";
 import { extensionService } from "@/services/extension.service";
 import {
@@ -34,8 +33,9 @@ import {
   ExtensionsLoadError,
   gitEventHubDeliveriesKey,
   gitEventHubKey,
+  DeliveryMetaRow,
   MASKED_KEY,
-  MetaItem,
+  toggled,
 } from "./extension-meta";
 
 type Props = { workspaceSlug: string; canEdit: boolean };
@@ -58,14 +58,6 @@ const PROVIDERS: { value: TGitEventHubProvider; icon: typeof Gitlab }[] = [
 ];
 
 const ERROR_SCOPE = "extensions.git_event_hub.errors";
-
-/** Toggle `value` in `selected`, keeping the order of `order`. */
-function toggled<T>(selected: T[], value: T, checked: boolean, order: readonly T[]): T[] {
-  const next = new Set(selected);
-  if (checked) next.add(value);
-  else next.delete(value);
-  return order.filter((item) => next.has(item));
-}
 
 function DeliveryRow({ delivery }: { delivery: TGitEventHubDelivery }) {
   const { t } = useTranslation();
@@ -224,48 +216,14 @@ export const GitEventHubPage = observer(function GitEventHubPage({ workspaceSlug
       />
       {!!error && !isLoading && <ExtensionsLoadError onRetry={() => void mutate()} />}
       {extension && isRegistered && (
-        <div className="flex flex-wrap items-center gap-6 rounded-lg border border-subtle bg-surface-1 px-4 py-3">
-          {extension.enabled_by && (
-            <MetaItem label={t("extensions.git_event_hub.meta.enabled_by")}>
-              <Avatar
-                size="sm"
-                src={getFileURL(extension.enabled_by.avatar_url ?? "")}
-                alt={extension.enabled_by.display_name}
-              />
-              {extension.enabled_by.display_name}
-              {extension.enabled_at && (
-                <span className="text-caption-sm-regular text-tertiary">
-                  {/* A Date, so the day is the local day: a string gives its UTC calendar date. */}
-                  {renderFormattedDate(new Date(extension.enabled_at))}
-                </span>
-              )}
-            </MetaItem>
-          )}
-          <MetaItem label={t("extensions.git_event_hub.meta.webhook")}>
-            <span className="flex items-center gap-1.5 text-caption-sm-medium text-success-primary">
-              <span aria-hidden="true" className="size-1.5 rounded-full bg-success-primary" />
-              {t("extensions.status.registered")}
-            </span>
-          </MetaItem>
-          <MetaItem label={t("extensions.git_event_hub.meta.last_delivery")}>
-            {extension.last_delivery_at
-              ? calculateTimeAgo(extension.last_delivery_at)
-              : t("extensions.git_event_hub.never")}
-          </MetaItem>
-          {canEdit && (
-            <div className="ml-auto">
-              <Button
-                variant="danger-outline"
-                size="md"
-                stretch="auto"
-                label={t("extensions.git_event_hub.disable")}
-                loading={isDisabling}
-                disabled={isSaving || isDisabling}
-                onClick={() => void handleDisable()}
-              />
-            </div>
-          )}
-        </div>
+        <DeliveryMetaRow
+          i18nPrefix="extensions.git_event_hub"
+          extension={extension}
+          canEdit={canEdit}
+          isDisabling={isDisabling}
+          disabled={isSaving || isDisabling}
+          onDisable={() => void handleDisable()}
+        />
       )}
       <section
         aria-labelledby="git-event-hub-connection"

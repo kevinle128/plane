@@ -7,11 +7,17 @@
 import { observer } from "mobx-react";
 import { Badge } from "@makeplane/propel/components/badge";
 import { ClosedPrOutline, DraftPrOutline, GitMergeOutline, OpenPrOutline } from "@makeplane/propel/icons";
-import { mergeRequestRef, repoName, summarizeImplementation } from "@plane/blocks/agent-session";
+import {
+  implementationSessionsLabel,
+  mergeRequestRef,
+  repoName,
+  summarizeImplementation,
+} from "@plane/blocks/agent-session";
 import { useTranslation } from "@plane/i18n";
 import type { TWorkItemMergeRequest, TWorkItemMergeRequestState } from "@plane/types";
 import { renderFormattedDate, renderFormattedTime } from "@plane/utils";
 import { useWorkItemTimeline } from "./issue-activity/timeline/root";
+import { ValidatedBadge } from "./issue-activity/timeline/validated-badge";
 import { IssueDetailSidebarGroup } from "./sidebar-group";
 
 type Props = {
@@ -54,7 +60,7 @@ const formatActivityTime = (at: string): string => {
 /**
  * Implementation card of the work item sidebar: merge requests by state, sessions and the last activity.
  * It reads the same Timeline data as the Timeline tab, so its counts match the tab. It shows only when the
- * work item has a merge request or a session.
+ * work item has a merge request, a session or an OCR run.
  */
 export const IssueImplementationSummary = observer(function IssueImplementationSummary(props: Props) {
   const { workspaceSlug, projectId, issueId } = props;
@@ -64,6 +70,7 @@ export const IssueImplementationSummary = observer(function IssueImplementationS
   if (!data || !summary) return null;
 
   const mergeRequests = data.merge_requests ?? [];
+  const sessionsLabel = implementationSessionsLabel(summary);
 
   return (
     <>
@@ -104,6 +111,7 @@ export const IssueImplementationSummary = observer(function IssueImplementationS
                   >
                     {repoName(mergeRequest.repo)}
                   </span>
+                  {mergeRequest.validated && <ValidatedBadge />}
                 </div>
               ))}
             </>
@@ -116,12 +124,10 @@ export const IssueImplementationSummary = observer(function IssueImplementationS
             </span>
             <span className="text-caption-md-regular text-primary">
               {summary.sessionCount}
-              {summary.peopleCount > 0 && (
+              {sessionsLabel && (
                 <>
                   {" "}
-                  <span className="text-tertiary">
-                    {t("work_item_timeline.implementation.people", { count: summary.peopleCount })}
-                  </span>
+                  <span className="text-tertiary">{t(sessionsLabel.key, sessionsLabel.params)}</span>
                 </>
               )}
             </span>

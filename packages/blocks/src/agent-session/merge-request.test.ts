@@ -38,6 +38,7 @@ const mergeRequest = (
   merged_at: null,
   closed_at: null,
   events,
+  validated: false,
   ...overrides,
 });
 

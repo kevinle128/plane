@@ -55,6 +55,8 @@ kind: Service
 metadata:
   name: api
 spec:
+  # OCR runs on the host and posts to this address (OCR_WEBHOOK_BASE in configmap.yaml): keep it fixed.
+  clusterIP: 10.43.242.68
   selector:
     app: api
   ports:

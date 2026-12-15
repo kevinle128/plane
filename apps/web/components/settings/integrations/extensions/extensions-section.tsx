@@ -9,7 +9,7 @@ import { observer } from "mobx-react";
 import Link from "next/link";
 import { mutate as mutateGlobal } from "swr";
 import { Switch } from "@makeplane/propel/components/switch";
-import { ServerOutline, WebhooksOutline } from "@makeplane/propel/icons";
+import { AgentOutline, ServerOutline, WebhooksOutline } from "@makeplane/propel/icons";
 import { setToast } from "@plane/blocks/toast";
 import { useTranslation } from "@plane/i18n";
 import type { TExtensionList, TWorkspaceExtensionKind } from "@plane/types";
@@ -21,6 +21,7 @@ import {
   extensionErrorMessage,
   ExtensionsLoadError,
   gitEventHubKey,
+  ocrKey,
   useWorkspaceExtensions,
 } from "./extension-meta";
 
@@ -53,6 +54,14 @@ const EXTENSION_ROWS: TExtensionRowConfig[] = [
     i18nPrefix: "extensions.git_event_hub",
     disable: (workspaceSlug) => extensionService.disableGitEventHub(workspaceSlug),
     detailKey: gitEventHubKey,
+  },
+  {
+    kind: "ocr",
+    path: "ocr",
+    icon: AgentOutline,
+    i18nPrefix: "extensions.ocr",
+    disable: (workspaceSlug) => extensionService.disableOcr(workspaceSlug),
+    detailKey: ocrKey,
   },
 ];
 

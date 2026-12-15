@@ -15,6 +15,9 @@ from rest_framework import serializers
 # Module imports
 from plane.db.models import (
     WorkItemAutoStateChange,
+    WorkItemOcrEvent,
+    WorkItemOcrRun,
+    WorkItemOcrStep,
     WorkItemMergeRequest,
     WorkItemMergeRequestEvent,
     WorkItemSession,
@@ -22,6 +25,7 @@ from plane.db.models import (
     WorkspaceExtensionKind,
 )
 from plane.extensions.agent_memory_settings import webhook_url
+from plane.extensions.merge_requests import is_validated
 
 SECRET_FIELDS = ("admin_key", "webhook_secret")
 
@@ -80,6 +84,8 @@ class ExtensionSerializer(serializers.ModelSerializer):
 class GitEventHubExtensionSerializer(serializers.ModelSerializer):
     """The Git Event Hub connection. Same secrecy rules as :class:`ExtensionSerializer`."""
 
+    delivery_model = WorkItemMergeRequestEvent
+
     has_admin_key = serializers.SerializerMethodField()
     enabled_by = serializers.SerializerMethodField()
     kinds = serializers.SerializerMethodField()
@@ -116,7 +122,7 @@ class GitEventHubExtensionSerializer(serializers.ModelSerializer):
 
     def get_last_delivery_at(self, instance):
         latest = (
-            WorkItemMergeRequestEvent.objects.filter(workspace_id=instance.workspace_id)
+            self.delivery_model.objects.filter(workspace_id=instance.workspace_id)
             .order_by("-created_at")
             .values_list("created_at", flat=True)
             .first()
@@ -130,10 +136,22 @@ class GitEventHubExtensionSerializer(serializers.ModelSerializer):
         return data
 
 
+class OcrExtensionSerializer(GitEventHubExtensionSerializer):
+    """The OCR connection: the hub fields without providers, with the last OCR delivery."""
+
+    delivery_model = WorkItemOcrEvent
+
+    class Meta(GitEventHubExtensionSerializer.Meta):
+        fields = [name for name in GitEventHubExtensionSerializer.Meta.fields if name != "providers"]
+        read_only_fields = fields
+
+
 def serialize_extension(instance):
     """The serializer that fits the kind of the extension row."""
     if instance.kind == WorkspaceExtensionKind.GIT_EVENT_HUB:
         return GitEventHubExtensionSerializer(instance).data
+    if instance.kind == WorkspaceExtensionKind.OCR:
+        return OcrExtensionSerializer(instance).data
     return ExtensionSerializer(instance).data
 
 
@@ -222,6 +240,7 @@ class WorkItemMergeRequestEventSerializer(serializers.ModelSerializer):
 
 class WorkItemMergeRequestSerializer(serializers.ModelSerializer):
     events = serializers.SerializerMethodField()
+    validated = serializers.SerializerMethodField()
 
     class Meta:
         model = WorkItemMergeRequest
@@ -241,11 +260,110 @@ class WorkItemMergeRequestSerializer(serializers.ModelSerializer):
             "opened_at",
             "merged_at",
             "closed_at",
+            "validated",
             "events",
         ]
         read_only_fields = fields
+
+    def get_validated(self, instance):
+        return is_validated(instance)
 
     def get_events(self, instance):
         events = [event for event in instance.events.all() if event.kind in SHOWN_EVENT_FIELDS]
         events.sort(key=lambda event: (event.occurred_at, event.created_at))
         return WorkItemMergeRequestEventSerializer(events, many=True).data
+
+
+class WorkItemOcrStepSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = WorkItemOcrStep
+        fields = [
+            "round",
+            "step",
+            "harness",
+            "session_id",
+            "session_ids",
+            "status",
+            "started_at",
+            "finished_at",
+            "findings",
+            "fixed",
+            "commit_sha",
+            "commit_url",
+            "report_only",
+        ]
+        read_only_fields = fields
+
+
+class WorkItemOcrRunSerializer(serializers.ModelSerializer):
+    """An OCR chain with its steps. ``validated`` is true only for the passed run that matches the validated head."""
+
+    merge_request_id = serializers.SerializerMethodField()
+    provider = serializers.CharField(source="merge_request.provider", read_only=True)
+    repo = serializers.CharField(source="merge_request.repo", read_only=True)
+    number = serializers.IntegerField(source="merge_request.number", read_only=True)
+    url = serializers.CharField(source="merge_request.url", read_only=True)
+    validated = serializers.SerializerMethodField()
+    steps = serializers.SerializerMethodField()
+
+    class Meta:
+        model = WorkItemOcrRun
+        fields = [
+            "id",
+            "chain_id",
+            "merge_request_id",
+            "provider",
+            "repo",
+            "number",
+            "url",
+            "rounds",
+            "max_rounds",
+            "result",
+            "reason",
+            "head_sha",
+            "validated",
+            "started_at",
+            "finished_at",
+            "steps",
+        ]
+        read_only_fields = fields
+
+    def get_merge_request_id(self, instance):
+        return str(instance.merge_request_id)
+
+    def get_steps(self, instance):
+        # Round by round, the Review step before the Fix step.
+        steps = sorted(instance.steps.all(), key=lambda step: (step.round, step.step != "review"))
+        return WorkItemOcrStepSerializer(steps, many=True).data
+
+    def get_validated(self, instance):
+        mr = instance.merge_request
+        # Only the latest passed run on the head: a rerun on the same commit takes the badge over.
+        return (
+            instance.result == "passed"
+            and instance.head_sha == mr.head_sha
+            and instance.result_at == mr.ocr_at
+            and is_validated(mr)
+        )
+
+
+def _int_or_none(value):
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _text_or_empty(value):
+    return value if isinstance(value, str) else ""
+
+
+def ocr_delivery_fields(event):
+    """What a delivery row of the settings page shows beyond the common fields."""
+    data = event.data or {}
+    return {
+        "round": _int_or_none(data.get("round")),
+        "harness": _text_or_empty(data.get("harness")),
+        "status": _text_or_empty(data.get("status")),
+        "findings": _int_or_none(data.get("findings")),
+        "result": _text_or_empty(data.get("result")),
+        "rounds": _int_or_none(data.get("rounds")),
+        "commit_sha": _text_or_empty(data.get("commitSha")),
+    }

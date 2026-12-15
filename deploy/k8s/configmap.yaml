@@ -37,7 +37,10 @@ data:
   # Git Event Hub runs in the same cluster. It posts to the api Service through cluster DNS (the workspace slug
   # is appended), and Plane may call the hub host.
   GIT_EVENT_HUB_WEBHOOK_BASE: "http://api.plane.svc.cluster.local:8000/api/v1/integrations/git-event-hub/webhook/"
-  EXTENSION_ALLOWED_HOSTS: "hub.git-event-hub.svc.cluster.local"
+  # OCR runs on the host. It posts to the api Service ClusterIP, which api.yaml pins (the workspace slug is
+  # appended), and Plane calls its admin listener on the cni0 bridge address.
+  OCR_WEBHOOK_BASE: "http://10.43.242.68:8000/api/v1/integrations/ocr/webhook/"
+  EXTENSION_ALLOWED_HOSTS: "hub.git-event-hub.svc.cluster.local,10.42.0.1"
   POSTGRES_HOST: postgres
   POSTGRES_PORT: "5432"
   REDIS_URL: redis://valkey:6379/

@@ -77,5 +77,6 @@ from .sticky import StickyViewSet
 
 from .agent_memory_webhook import AgentMemoryWebhookEndpoint
 from .git_event_hub_webhook import GitEventHubWebhookEndpoint
+from .ocr_webhook import OcrWebhookEndpoint
 
 from .agent_session import AgentSessionRecapEndpoint

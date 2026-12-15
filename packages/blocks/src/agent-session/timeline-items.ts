@@ -8,6 +8,7 @@ import type {
   TWorkItemAutoStateChange,
   TWorkItemMergeRequest,
   TWorkItemMergeRequestEvent,
+  TWorkItemOcrRun,
   TWorkItemSession,
   TWorkItemTimeline,
 } from "@plane/types";
@@ -21,7 +22,8 @@ export type TTimelineItem =
       at: number;
       mergeRequest: TWorkItemMergeRequest;
       event: TWorkItemMergeRequestEvent;
-    };
+    }
+  | { kind: "ocr_run"; key: string; at: number; run: TWorkItemOcrRun };
 
 export type TTimelineSortOrder = "asc" | "desc";
 
@@ -52,8 +54,18 @@ const tieRank = (item: TTimelineItem): number => {
 };
 
 /**
- * Sessions (by start time), merge request events (by event time) and automatic state changes (by creation
- * time) as one list. Items with the same time keep the order in which they happened. `desc` reverses the
+ * True for the rows that show the Validated badge: a passed OCR run that the API marks validated, and the
+ * merge row of a validated merge request. The pipeline row and the other rows never show it.
+ */
+export function showsValidatedBadge(item: TTimelineItem): boolean {
+  if (item.kind === "ocr_run") return item.run.result === "passed" && item.run.validated;
+  if (item.kind === "merge_request") return item.event.kind === "merged" && item.mergeRequest.validated;
+  return false;
+}
+
+/**
+ * Sessions (by start time), merge request events (by event time), OCR runs (by start time) and automatic state
+ * changes (by creation time) as one list. Items with the same time keep the order in which they happened. `desc` reverses the
  * whole list.
  */
 export function buildTimelineItems(timeline: TWorkItemTimeline, sortOrder: TTimelineSortOrder): TTimelineItem[] {
@@ -84,6 +96,9 @@ export function buildTimelineItems(timeline: TWorkItemTimeline, sortOrder: TTime
           event,
         })
       )
+    ),
+    ...(timeline.ocr_runs ?? []).map(
+      (run): TTimelineItem => ({ kind: "ocr_run", key: `ocr-run-${run.id}`, at: toTime(run.started_at), run })
     ),
   ];
   // Array.prototype.sort is stable, so items with the same time and rank keep the order above.

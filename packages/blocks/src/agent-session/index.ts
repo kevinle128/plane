@@ -9,4 +9,5 @@ export * from "./session-status-label";
 export * from "./session-time";
 export * from "./timeline-items";
 export * from "./merge-request";
+export * from "./ocr-run";
 export * from "./implementation-summary";

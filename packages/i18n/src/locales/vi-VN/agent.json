@@ -467,6 +467,46 @@
         "admin_key_required": "Enter the admin key of Git Event Hub."
       }
     },
+    "ocr": {
+      "name": "OCR",
+      "blurb": "Show each OCR review and fix round (Codex review, Claude Code fix, commit) on the work item timeline.",
+      "description": "Receive review and fix events from the OCR review bot and show each round on the work item timeline.",
+      "meta": {
+        "enabled_by": "Enabled by",
+        "webhook": "Webhook",
+        "last_delivery": "Last delivery"
+      },
+      "never": "Never",
+      "disable": "Disable",
+      "disable_hint": "Disable revokes the key that OCR sends with each hook, and removes the subscription in OCR.",
+      "connection": "Connection",
+      "url_label": "OCR URL",
+      "key_label": "Admin key",
+      "key_hint": "Stored encrypted. Plane uses it only to register and remove the webhook in OCR.",
+      "kinds_label": "Event kinds",
+      "save": "Save",
+      "saved": "OCR settings saved.",
+      "disabled": "OCR disabled.",
+      "disabled_remote_error": "OCR is disabled in Plane, but OCR could not delete the subscription.",
+      "deliveries": {
+        "title": "Recent deliveries",
+        "linked": "Linked {key}",
+        "unlinked": "Unlinked",
+        "caption": "An OCR event is linked to a task through its merge request, which Git Event Hub already linked by the task key in the branch name.",
+        "round": "round {round}",
+        "issues": "{count, plural, one {# issue} other {# issues}}",
+        "no_issues": "no issues",
+        "rounds": "{count, plural, one {# round} other {# rounds}}",
+        "result": {
+          "passed": "passed",
+          "needs_person": "needs person",
+          "failed": "failed"
+        }
+      },
+      "errors": {
+        "admin_key_required": "Enter the admin key of OCR."
+      }
+    },
     "automation": {
       "title": "Task automation",
       "description": "One switch for the whole workspace. Each rule needs its extension to be enabled.",
@@ -493,6 +533,13 @@
       "git_event_hub_providers_invalid": "Select at least one provider.",
       "git_event_hub_consumer_invalid": "Git Event Hub does not accept the consumer name of this workspace.",
       "git_event_hub_save_failed": "Plane could not save the connection. Try again.",
+      "ocr_bad_url": "This URL is not valid or is not allowed.",
+      "ocr_key_invalid": "OCR does not accept this admin key.",
+      "ocr_unreachable": "Plane cannot reach OCR at this URL.",
+      "ocr_timeout": "OCR did not answer in time.",
+      "ocr_error": "OCR returned an error.",
+      "ocr_kinds_invalid": "Select at least one event kind.",
+      "ocr_save_failed": "Plane could not save the connection. Try again.",
       "admin_key_required": "Enter the System Admin API key.",
       "invalid_request": "The request is not valid.",
       "generic": "Something went wrong. Try again."
@@ -506,6 +553,7 @@
     "copy_session_id": "Copy session ID",
     "copy_session_id_title": "Copy session ID to look it up with the Agent-Memory MCP",
     "copied": "Copied",
+    "validated": "Validated",
     "session": {
       "ran": "ran a session",
       "running": "is running a session",
@@ -518,7 +566,8 @@
     "status": {
       "active": "Active",
       "idle": "Idle",
-      "completed": "Completed"
+      "completed": "Completed",
+      "failed": "Failed"
     },
     "auto_state": {
       "actor": "Plane",
@@ -553,6 +602,7 @@
       },
       "sessions": "Sessions",
       "people": "({count, plural, one {# person} other {# people}})",
+      "people_ocr": "({people, plural, one {# person} other {# people}}, {bots} OCR bot)",
       "last_activity": "Last activity",
       "activity": {
         "session": "session",
@@ -560,8 +610,39 @@
         "pushed": "push",
         "pipeline": "pipeline",
         "merged": "merge",
-        "closed": "close"
+        "closed": "close",
+        "ocr": "OCR"
       }
+    },
+    "ocr": {
+      "author": "OCR",
+      "action": "review on",
+      "result": {
+        "reviewing": "Reviewing",
+        "passed": "Passed",
+        "needs_person": "Needs person",
+        "failed": "Failed"
+      },
+      "summary": {
+        "rounds": "{count, plural, one {# round} other {# rounds}}",
+        "max_rounds": "max {count, plural, one {# round} other {# rounds}}",
+        "round_of_max": "round {round} of max {max}",
+        "running": "running",
+        "max_reached": "max reached",
+        "issues_left": "{count, plural, one {# issue left} other {# issues left}}",
+        "stopped": "stopped"
+      },
+      "round": "Round {round}",
+      "step": {
+        "review": "Review",
+        "fix": "Fix"
+      },
+      "found_issues": "found {count, plural, one {# issue} other {# issues}}",
+      "no_issues": "no issues",
+      "report_only": "report only",
+      "pushed_commit": "pushed commit",
+      "no_commit": "no commit",
+      "timed_out": "timed out"
     }
   }
 }

@@ -7,12 +7,13 @@
 import { observer } from "mobx-react";
 import useSWR from "swr";
 import type { SWRConfiguration } from "swr";
-import { buildTimelineItems } from "@plane/blocks/agent-session";
+import { buildTimelineItems, showsValidatedBadge } from "@plane/blocks/agent-session";
 import { E_SORT_ORDER } from "@plane/constants";
 import type { TExtensionError, TWorkItemTimeline } from "@plane/types";
 import { extensionService } from "@/services/extension.service";
 import { AutoStateRow } from "./auto-state-row";
 import { MergeRequestEventRow } from "./merge-request-row";
+import { OcrRunCard } from "./ocr-run-card";
 import { SessionCard } from "./session-card";
 
 type Props = {
@@ -45,8 +46,8 @@ export const useWorkItemTimeline = (
   );
 
 /**
- * Read-only Timeline of a work item: agent session cards, merge request events and automatic state changes,
- * ordered by time. It mounts only while the Timeline tab is active, so the polling stops when the tab closes.
+ * Read-only Timeline of a work item: agent session cards, merge request events, OCR runs and automatic state
+ * changes, ordered by time. It mounts only while the Timeline tab is active, so the polling stops when the tab closes.
  * A request that fails keeps the items already shown; the next interval tries again.
  */
 export const WorkItemTimelineRoot = observer(function WorkItemTimelineRoot(props: Props) {
@@ -72,6 +73,16 @@ export const WorkItemTimelineRoot = observer(function WorkItemTimelineRoot(props
                 key={item.key}
                 mergeRequest={item.mergeRequest}
                 event={item.event}
+                validated={showsValidatedBadge(item)}
+                showConnector={showConnector}
+              />
+            );
+          case "ocr_run":
+            return (
+              <OcrRunCard
+                key={item.key}
+                run={item.run}
+                validated={showsValidatedBadge(item)}
                 showConnector={showConnector}
               />
             );

@@ -13,6 +13,8 @@ from plane.app.views.extension.admin import (
     ExtensionsEndpoint,
     GitEventHubDeliveriesEndpoint,
     GitEventHubExtensionEndpoint,
+    OcrDeliveriesEndpoint,
+    OcrExtensionEndpoint,
 )
 
 EXTENSIONS = "workspaces/<str:slug>/extensions"
@@ -38,5 +40,7 @@ urlpatterns = [
         GitEventHubDeliveriesEndpoint.as_view(),
         name="extension-git-event-hub-deliveries",
     ),
+    path(f"{EXTENSIONS}/ocr/", OcrExtensionEndpoint.as_view(), name="extension-ocr"),
+    path(f"{EXTENSIONS}/ocr/deliveries/", OcrDeliveriesEndpoint.as_view(), name="extension-ocr-deliveries"),
     path(f"{ISSUE}/timeline/", WorkItemTimelineEndpoint.as_view(), name="work-item-timeline"),
 ]
