@@ -232,6 +232,24 @@ class TestReadsAndCollections:
         assert not is_error, result
         assert [(p["identifier"], p["is_member"]) for p in result["projects"]] == [("A", True), ("B", False)]
 
+    def test_archived_projects_are_not_listed(self, plane_http, call):
+        queue, _ = plane_http
+        queue(
+            "GET",
+            f"{WS}/projects/",
+            {
+                "results": [
+                    {"id": PROJECT, "name": "A", "identifier": "A", "is_member": True, "archived_at": None},
+                    {"id": OTHER_PROJECT, "name": "B", "identifier": "B", "archived_at": "2026-01-01T00:00:00Z"},
+                ]
+            },
+        )
+
+        is_error, result = call("list_plane_projects")
+
+        assert not is_error, result
+        assert [p["identifier"] for p in result["projects"]] == ["A"]
+
     def test_labels_are_listed(self, plane_http, call):
         queue, _ = plane_http
         queue("GET", f"{PROJECT_PATH}/labels/", {"results": [{"id": LABEL, "name": "bug", "color": "#f00"}]})
@@ -425,6 +443,16 @@ class TestCyclesAndModules:
         assert not is_error, result
         assert result == {"cycle_id": CYCLE, "task_ids": [TASK, TASK_2]}
         assert writes(calls)[0][2] == {"issues": [TASK, TASK_2]}
+
+    def test_a_refused_task_key_is_not_reported_as_a_refusal_in_the_target_project(self, plane_http, call):
+        queue, calls = plane_http
+        queue("GET", f"{WS}/work-items/TYPO-12/", {"error": "no"}, status=403)
+
+        is_error, result = call("add_plane_tasks_to_cycle", project_id=PROJECT, cycle_id=CYCLE, tasks=["TYPO-12"])
+
+        assert is_error
+        assert result == "Plane refused: you cannot read task TYPO-12."
+        assert writes(calls) == []
 
     def test_remove_from_cycle_and_module(self, plane_http, call):
         queue, calls = plane_http
@@ -654,6 +682,17 @@ class TestWorkspaceSearch:
         ]
         assert "Retry after 12 seconds" in result["rate_limit_note"]
         assert all(path != f"{WS}/projects/{third}/work-items/" for _, path, *_ in calls)
+
+    def test_archived_projects_are_not_searched(self, plane_http, call):
+        queue, calls = plane_http
+        queue(
+            "GET",
+            f"{WS}/projects/",
+            {"results": [{"id": OTHER_PROJECT, "name": "Old", "identifier": "OL", "archived_at": "2026-01-01"}]},
+        )
+
+        assert call("search_plane_tasks") == (False, {"projects": [], "tasks": []})
+        assert [path for _, path, *_ in calls] == [f"{WS}/projects/"]
 
     def test_no_refused_projects_key_when_nothing_is_refused(self, plane_http, call):
         queue, _ = plane_http

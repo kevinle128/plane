@@ -283,6 +283,7 @@ def search_plane_tasks(
                 "name": project["name"],
             }
             for project in listed
+            if not project.get("archived_at")
         ]
     else:
         raise ToolError("Give remote, or workspace_slug and project_id, or workspace_slug.")
@@ -321,8 +322,16 @@ def search_plane_tasks(
 def _by_key(api: PlaneApi, workspace_slug: str, key: str) -> dict[str, Any]:
     if not TASK_KEY.fullmatch(key):
         raise ToolError(f"'{key}' is not a task key. Use the form NT-42.")
-    path = f"/api/v1/workspaces/{path_segment(workspace_slug)}/work-items/{path_segment(key.upper())}/"
-    return api.get(path, {"expand": "state"})
+    # Plane answers 403 for a key of a project you have not joined, or of no project:
+    # do not word that refusal as one about the project the caller is acting in.
+    previous_action, previous_project = api._action, api._project
+    if previous_project is not None:
+        api.scope(f"read task {key.upper()}")
+    try:
+        path = f"/api/v1/workspaces/{path_segment(workspace_slug)}/work-items/{path_segment(key.upper())}/"
+        return api.get(path, {"expand": "state"})
+    finally:
+        api.scope(previous_action, previous_project)
 
 
 def _related_tasks(api: PlaneApi, workspace_slug: str, relations: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
@@ -863,6 +872,7 @@ def list_plane_projects(ctx: Context, workspace_slug: str) -> dict[str, Any]:
                 "url": _project_url(workspace_slug, project["id"]),
             }
             for project in projects
+            if not project.get("archived_at")
         ]
     }
 

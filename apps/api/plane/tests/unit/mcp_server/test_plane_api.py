@@ -130,6 +130,23 @@ class TestRedirectLocation:
         assert len(respond.sent) == 1
         assert respond.sent[0][2]["allow_redirects"] is False
 
+    def test_get_location_sends_the_public_host_so_storage_urls_are_signed_for_it(self, respond, monkeypatch):
+        monkeypatch.setattr(config, "PUBLIC_URL", "https://plane.example.com")
+        respond(302, None, {"Location": "https://plane.example.com/uploads/file?sig=abc"})
+
+        PlaneApi("good-key").get_location(PATH + "a/")
+
+        headers = respond.sent[0][2]["headers"]
+        assert headers == {"Host": "plane.example.com", "X-Forwarded-Proto": "https"}
+
+    def test_get_location_sends_no_host_without_a_public_url(self, respond, monkeypatch):
+        monkeypatch.setattr(config, "PUBLIC_URL", "")
+        respond(302, None, {"Location": "https://storage.example.com/file"})
+
+        PlaneApi("good-key").get_location(PATH + "a/")
+
+        assert respond.sent[0][2]["headers"] is None
+
     def test_get_location_passes_plane_400_text_through(self, respond):
         respond(400, {"error": "The asset is not uploaded.", "status": False})
 

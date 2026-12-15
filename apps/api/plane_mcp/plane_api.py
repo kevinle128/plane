@@ -12,7 +12,7 @@ redirects are refused, so the key cannot be sent to another host.
 import json
 import uuid
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import requests
 from mcp.server.mcpserver.exceptions import ToolError
@@ -104,9 +104,14 @@ class PlaneApi:
     def get_location(self, path: str, params: dict[str, Any] | None = None) -> str:
         """Return the Location header of a redirect answer, without following it.
 
-        The redirect points to storage; the key never goes there.
+        The redirect points to storage; the key never goes there. Plane signs a
+        MinIO URL for the host and scheme of the request, so send the public ones.
         """
-        location = self._request("GET", path, params=params, redirect_ok=True)
+        public = urlsplit(config.PUBLIC_URL)
+        headers = None
+        if public.netloc and public.scheme:
+            headers = {"Host": public.netloc, "X-Forwarded-Proto": public.scheme}
+        location = self._request("GET", path, params=params, redirect_ok=True, headers=headers)
         if not isinstance(location, str):
             raise ToolError(UNAVAILABLE_MESSAGE)
         return location
@@ -123,7 +128,9 @@ class PlaneApi:
             query["cursor"] = page["next_cursor"]
         return results
 
-    def _request(self, method: str, path: str, params=None, json_body=None, redirect_ok: bool = False) -> Any:
+    def _request(
+        self, method: str, path: str, params=None, json_body=None, redirect_ok: bool = False, headers=None
+    ) -> Any:
         if not path.startswith(API_PREFIX):
             raise ValueError("Only /api/v1/ paths are allowed.")
         try:
@@ -132,6 +139,7 @@ class PlaneApi:
                 f"{config.API_URL}{path}",
                 params=params,
                 json=json_body,
+                headers=headers,
                 timeout=config.REQUEST_TIMEOUT_SECONDS,
                 allow_redirects=False,
             )
