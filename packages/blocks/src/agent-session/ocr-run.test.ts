@@ -134,6 +134,17 @@ describe("ocrRunSummary", () => {
     expect(ocrRunSummary(last)).toMatchObject({ maxReached: false });
   });
 
+  it("has no issue count when a partial review found no issues", () => {
+    const run = ocrRun({
+      result: "needs_person",
+      rounds: 1,
+      reason: "partial_review",
+      steps: [ocrStep({ round: 1, findings: 0 })],
+    });
+
+    expect(ocrRunSummary(run)).toEqual({ state: "needs_person", rounds: 1, maxReached: false, issuesLeft: null });
+  });
+
   it("does not count a failed or timed out review, or a review that a fix commit followed", () => {
     const timedOut = ocrRun({
       result: "needs_person",

@@ -51,12 +51,13 @@ export function groupOcrRounds(run: TWorkItemOcrRun): TOcrRound[] {
 
 /**
  * Issues that the last finished review found, or null when it is not known: no review finished with a count,
- * the last review failed or timed out, or a fix pushed a commit after it.
+ * the last review failed, timed out or found none (a chain that needs a person has issues the count missed),
+ * or a fix pushed a commit after it.
  */
 function lastFindings(run: TWorkItemOcrRun): number | null {
   let findings: number | null = null;
   for (const step of groupOcrRounds(run).flatMap((round) => round.steps)) {
-    if (step.step === "review") findings = step.status === "done" ? step.findings : null;
+    if (step.step === "review") findings = step.status === "done" && step.findings ? step.findings : null;
     else if (step.status === "done" && shortSha(step.commit_sha)) findings = null;
   }
   return findings;
