@@ -32,13 +32,37 @@ def test_a_newer_pushed_event_moves_the_head(workspace):
     assert WorkItemMergeRequest.objects.get().head_sha == NEW
 
 
-def test_a_newer_finished_pipeline_moves_the_head_and_stores_its_sha(workspace):
-    push(workspace, OLD, 1)
+def test_a_pipeline_that_finishes_after_a_push_does_not_take_the_head_back(workspace):
+    push(workspace, NEW, 1)
 
-    apply(workspace, parse(hub_event("ci.finished", minutes=5, head_sha=NEW)))
+    apply(workspace, parse(hub_event("ci.finished", minutes=5, head_sha=OLD)))
 
     mr = WorkItemMergeRequest.objects.get()
-    assert (mr.head_sha, mr.pipeline_sha, mr.pipeline_status) == (NEW, NEW, "passed")
+    assert (mr.head_sha, mr.pipeline_sha, mr.pipeline_status) == (NEW, OLD, "passed")
+    assert is_validated(mr) is False
+
+
+def test_a_finished_pipeline_gives_the_head_when_no_push_did_and_a_push_still_wins(workspace):
+    apply(workspace, parse(hub_event("ci.finished", minutes=5, head_sha=OLD)))
+    assert WorkItemMergeRequest.objects.get().head_sha == OLD
+
+    push(workspace, NEW, 1)
+
+    assert WorkItemMergeRequest.objects.get().head_sha == NEW
+
+
+def test_an_opened_event_sets_the_time_of_the_head(workspace):
+    apply(workspace, parse(hub_event("opened", minutes=5, head_sha=NEW)))
+    push(workspace, OLD, 1)
+
+    assert WorkItemMergeRequest.objects.get().head_sha == NEW
+
+
+def test_a_reopen_with_a_new_head_moves_it(workspace):
+    apply(workspace, parse(hub_event("opened", minutes=0, head_sha=OLD)))
+    apply(workspace, parse(hub_event("opened", minutes=9, head_sha=NEW, data={"reopened": True})))
+
+    assert WorkItemMergeRequest.objects.get().head_sha == NEW
 
 
 def test_an_older_pipeline_does_not_replace_a_newer_one(workspace):

@@ -79,10 +79,20 @@ def _newer(moment, reference):
 
 
 def move_head(mr, sha, moment):
-    """Set the head of ``mr`` to ``sha`` unless an event with a later time already set it."""
+    """Set the head of ``mr`` to ``sha`` unless an event with a later time already set it.
+
+    Only events that observe the branch (``opened``, ``pushed``) call this. A check that finishes later
+    on an older commit must not take the head back to that commit.
+    """
     if sha and _newer(moment, mr.head_at):
         mr.head_sha = str(sha)[:64]
         mr.head_at = moment
+
+
+def fill_head(mr, sha):
+    """Set the head of ``mr`` from a finished check when no event gave it yet; a ``pushed`` event still wins."""
+    if sha and not mr.head_sha:
+        mr.head_sha = str(sha)[:64]
 
 
 def is_validated(mr):
@@ -104,6 +114,7 @@ def _apply_state(mr, event):
         mr.title = str(data.get("title") or mr.title)[:MAX_TITLE_LENGTH]
         mr.url = str(data.get("url") or mr.url)[:MAX_URL_LENGTH]
         mr.draft = bool(data.get("draft"))
+        move_head(mr, event.head_sha, event.occurred_at)
         if mr.opened_at is None or event.occurred_at < mr.opened_at:
             mr.opened_at = event.occurred_at
         if data.get("reopened") and mr.state == MergeRequestState.CLOSED:
@@ -118,7 +129,6 @@ def _apply_state(mr, event):
             mr.pipeline_url = str(data.get("url") or "")[:MAX_URL_LENGTH]
             mr.pipeline_at = event.occurred_at
             mr.pipeline_sha = (event.head_sha or "")[:64]
-            move_head(mr, event.head_sha, event.occurred_at)
     elif event.kind == "merged":
         mr.state = MergeRequestState.MERGED
         mr.merged_at = event.occurred_at
@@ -129,8 +139,7 @@ def _apply_state(mr, event):
             mr.closed_at = event.occurred_at
     elif event.kind == "conflict":
         mr.conflict = True
-    if not mr.head_sha and event.head_sha:
-        mr.head_sha = event.head_sha
+    fill_head(mr, event.head_sha)
     return mr.state != before and mr.state in (MergeRequestState.MERGED, MergeRequestState.CLOSED)
 
 

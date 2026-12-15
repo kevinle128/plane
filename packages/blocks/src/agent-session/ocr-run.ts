@@ -15,7 +15,7 @@ export type TOcrRunState = "reviewing" | "passed" | "needs_person" | "failed";
 export type TOcrRunSummary =
   | { state: "reviewing"; round: number; maxRounds: number }
   | { state: "passed"; rounds: number; maxRounds: number; startedAt: string | null; finishedAt: string | null }
-  | { state: "needs_person"; rounds: number; issuesLeft: number | null }
+  | { state: "needs_person"; rounds: number; maxReached: boolean; issuesLeft: number | null }
   | { state: "failed"; rounds: number };
 
 /** Facts of the result text of one OCR step. The caller turns them into translated text. */
@@ -49,12 +49,17 @@ export function groupOcrRounds(run: TWorkItemOcrRun): TOcrRound[] {
   return rounds;
 }
 
-/** Issues that the last review with a known count found, or null when no review sent a count. */
+/**
+ * Issues that the last finished review found, or null when it is not known: no review finished with a count,
+ * the last review failed or timed out, or a fix pushed a commit after it.
+ */
 function lastFindings(run: TWorkItemOcrRun): number | null {
-  const reviews = groupOcrRounds(run)
-    .flatMap((round) => round.steps)
-    .filter((step) => step.step === "review" && step.findings !== null);
-  return reviews.at(-1)?.findings ?? null;
+  let findings: number | null = null;
+  for (const step of groupOcrRounds(run).flatMap((round) => round.steps)) {
+    if (step.step === "review") findings = step.status === "done" ? step.findings : null;
+    else if (step.status === "done" && shortSha(step.commit_sha)) findings = null;
+  }
+  return findings;
 }
 
 export function ocrRunSummary(run: TWorkItemOcrRun): TOcrRunSummary {
@@ -74,7 +79,13 @@ export function ocrRunSummary(run: TWorkItemOcrRun): TOcrRunSummary {
         finishedAt: run.finished_at,
       };
     case "needs_person":
-      return { state, rounds: run.rounds, issuesLeft: lastFindings(run) };
+      return {
+        state,
+        rounds: run.rounds,
+        // A chain can stop early, for example after a partial review; only then the limit was not reached.
+        maxReached: run.max_rounds > 0 && run.rounds >= run.max_rounds && run.reason !== "partial_review",
+        issuesLeft: lastFindings(run),
+      };
     default:
       return { state: "failed", rounds: run.rounds };
   }
@@ -112,7 +123,10 @@ export function ocrDeliveryParts(delivery: TOcrDelivery): TOcrTextPart[] {
   }
   if (delivery.round !== null) parts.push({ key: "round", params: { round: delivery.round } });
   if (delivery.harness) parts.push({ text: delivery.harness });
-  if (delivery.kind === "review.finished" && delivery.findings !== null) {
+  if (delivery.kind === "review.finished" && delivery.status !== "done" && delivery.status !== "") {
+    // A failed or timed out review may send zero findings: that is not "no issues".
+    parts.push({ key: "result.failed" });
+  } else if (delivery.kind === "review.finished" && delivery.findings !== null) {
     parts.push(delivery.findings > 0 ? { key: "issues", params: { count: delivery.findings } } : { key: "no_issues" });
   }
   if (delivery.kind === "fix.finished") {

@@ -130,6 +130,8 @@ export type TOcrDelivery = {
   round: number | null;
   /** Agent of a review or fix event; empty for `chain.finished`. */
   harness: string;
+  /** Status of a finished review or fix (`done`, `failed`, `timed_out`); empty for the other kinds. */
+  status: string;
   /** Issues that `review.finished` found; null when not known. */
   findings: number | null;
   /** Result of `chain.finished`; empty for the other kinds. */

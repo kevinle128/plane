@@ -124,13 +124,36 @@ describe("ocrRunSummary", () => {
       ],
     });
 
-    expect(ocrRunSummary(run)).toEqual({ state: "needs_person", rounds: 3, issuesLeft: 2 });
+    expect(ocrRunSummary(run)).toEqual({ state: "needs_person", rounds: 3, maxReached: true, issuesLeft: 2 });
+  });
+
+  it("does not say the limit was reached when the chain stopped early", () => {
+    const partial = ocrRun({ result: "needs_person", rounds: 1, max_rounds: 3, reason: "partial_review" });
+    expect(ocrRunSummary(partial)).toMatchObject({ state: "needs_person", maxReached: false });
+    const last = ocrRun({ result: "needs_person", rounds: 3, max_rounds: 3, reason: "partial_review" });
+    expect(ocrRunSummary(last)).toMatchObject({ maxReached: false });
+  });
+
+  it("does not count a failed or timed out review, or a review that a fix commit followed", () => {
+    const timedOut = ocrRun({
+      result: "needs_person",
+      rounds: 2,
+      steps: [ocrStep({ round: 1, findings: 3 }), ocrStep({ round: 2, status: "timed_out", findings: 0 })],
+    });
+    expect(ocrRunSummary(timedOut)).toMatchObject({ issuesLeft: null });
+
+    const fixed = ocrRun({
+      result: "needs_person",
+      rounds: 1,
+      steps: [ocrStep({ round: 1, findings: 3 }), ocrStep({ round: 1, step: "fix", commit_sha: "9be41d2c0ffee" })],
+    });
+    expect(ocrRunSummary(fixed)).toMatchObject({ issuesLeft: null });
   });
 
   it("has no issue count when no review sent one", () => {
     const run = ocrRun({ result: "needs_person", rounds: 1, steps: [ocrStep({ findings: null })] });
 
-    expect(ocrRunSummary(run)).toEqual({ state: "needs_person", rounds: 1, issuesLeft: null });
+    expect(ocrRunSummary(run)).toEqual({ state: "needs_person", rounds: 1, maxReached: false, issuesLeft: null });
   });
 
   it("gives a failed chain its rounds only, also when it has no step", () => {
@@ -198,6 +221,7 @@ const delivery = (overrides: Partial<TOcrDelivery>): TOcrDelivery => ({
   linked_key: "NT-42",
   round: 2,
   harness: "Codex",
+  status: "",
   findings: null,
   result: "",
   rounds: null,
@@ -220,13 +244,21 @@ describe("ocrDeliveryParts", () => {
   });
 
   it("adds the issues to a finished review", () => {
-    expect(ocrDeliveryParts(delivery({ kind: "review.finished", findings: 0 })).at(-1)).toEqual({
+    expect(ocrDeliveryParts(delivery({ kind: "review.finished", status: "done", findings: 0 })).at(-1)).toEqual({
       key: "no_issues",
     });
     expect(ocrDeliveryParts(delivery({ kind: "review.finished", findings: 2 })).at(-1)).toEqual({
       key: "issues",
       params: { count: 2 },
     });
+  });
+
+  it("shows a failed or timed out review as failed, not as no issues", () => {
+    for (const status of ["failed", "timed_out"]) {
+      expect(ocrDeliveryParts(delivery({ kind: "review.finished", status, findings: 0 })).at(-1)).toEqual({
+        key: "result.failed",
+      });
+    }
   });
 
   it("adds the short commit sha to a finished fix", () => {

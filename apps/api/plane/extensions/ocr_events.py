@@ -19,6 +19,8 @@ RESULTS = ("passed", "needs_person", "failed")
 MAX_ID_LENGTH = 255
 MAX_REPO_LENGTH = 512
 MAX_SESSION_IDS = 100
+# Merge request numbers are stored in a ``PositiveIntegerField``.
+MAX_NUMBER = 2_147_483_647
 EVENT_ID = re.compile(r"^ocr:([A-Za-z0-9]{1,64}):r([0-9]{1,4}):[a-z.]+$")
 
 
@@ -56,8 +58,8 @@ def _text(value, name, *, required=False, limit=MAX_ID_LENGTH):
     return value
 
 
-def _count(value, name, *, minimum=0):
-    if not isinstance(value, int) or isinstance(value, bool) or value < minimum or value > 10_000:
+def _count(value, name, *, minimum=0, maximum=10_000):
+    if not isinstance(value, int) or isinstance(value, bool) or value < minimum or value > maximum:
         raise PayloadError(f"{name} is invalid")
     return value
 
@@ -104,7 +106,7 @@ def parse(body):
         chain_id=match.group(1),
         provider=provider,
         repo=_text(body.get("repo"), "repo", required=True, limit=MAX_REPO_LENGTH),
-        number=_count(body.get("number"), "number", minimum=1),
+        number=_count(body.get("number"), "number", minimum=1, maximum=MAX_NUMBER),
         kind=kind,
         head_sha=_text(body.get("headSha"), "headSha", limit=64),
         branch=_text(body.get("branch"), "branch"),

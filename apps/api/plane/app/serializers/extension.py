@@ -338,7 +338,13 @@ class WorkItemOcrRunSerializer(serializers.ModelSerializer):
 
     def get_validated(self, instance):
         mr = instance.merge_request
-        return instance.result == "passed" and instance.head_sha == mr.head_sha and is_validated(mr)
+        # Only the latest passed run on the head: a rerun on the same commit takes the badge over.
+        return (
+            instance.result == "passed"
+            and instance.head_sha == mr.head_sha
+            and instance.result_at == mr.ocr_at
+            and is_validated(mr)
+        )
 
 
 def _int_or_none(value):
@@ -355,6 +361,7 @@ def ocr_delivery_fields(event):
     return {
         "round": _int_or_none(data.get("round")),
         "harness": _text_or_empty(data.get("harness")),
+        "status": _text_or_empty(data.get("status")),
         "findings": _int_or_none(data.get("findings")),
         "result": _text_or_empty(data.get("result")),
         "rounds": _int_or_none(data.get("rounds")),

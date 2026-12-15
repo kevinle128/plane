@@ -50,6 +50,8 @@ def _earlier(first, second):
 def check(event):
     """Validate the fields that the run needs, before anything is stored."""
     data = event.data
+    if event.kind != "chain.finished":
+        _text(data.get("harness"), "harness", 64)
     if event.kind.endswith(".finished") and event.kind != "chain.finished":
         if data.get("status") not in STEP_STATUSES:
             raise PayloadError("status is invalid")
@@ -57,10 +59,14 @@ def check(event):
         time_of(data.get("finishedAt"), "finishedAt")
         _count(data.get("findings"), "findings")
         _count(data.get("fixed"), "fixed")
+        _text(data.get("commitSha"), "commitSha", 64)
+        _text(data.get("commitUrl"), "commitUrl", MAX_URL_LENGTH)
     if event.kind == "chain.finished":
         if data.get("result") not in RESULTS:
             raise PayloadError("result is invalid")
         _count(data.get("rounds"), "rounds")
+        _text(data.get("reason"), "reason", MAX_REASON_LENGTH)
+        _text(data.get("headSha"), "headSha", 64)
         if data.get("finishedAt") is not None:
             time_of(data.get("finishedAt"), "finishedAt")
 
@@ -112,7 +118,7 @@ def _apply_chain_finished(run, mr, event):
         mr.ocr_result = data["result"]
         mr.ocr_sha = (_text(data.get("headSha"), "headSha", 64) or event.head_sha)[:64]
         mr.ocr_at = event.occurred_at
-        merge_requests.move_head(mr, mr.ocr_sha, event.occurred_at)
+        merge_requests.fill_head(mr, mr.ocr_sha)
 
 
 def apply(workspace, event, mr):

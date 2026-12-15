@@ -72,7 +72,7 @@ function summaryText(summary: TOcrRunSummary, t: TTranslate, now: Date, locale: 
     case "needs_person":
       return [
         rounds(summary.rounds),
-        t("work_item_timeline.ocr.summary.max_reached"),
+        summary.maxReached ? t("work_item_timeline.ocr.summary.max_reached") : null,
         summary.issuesLeft === null
           ? null
           : t("work_item_timeline.ocr.summary.issues_left", { count: summary.issuesLeft }),

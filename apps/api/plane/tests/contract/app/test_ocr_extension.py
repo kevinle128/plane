@@ -7,13 +7,16 @@ import threading
 
 import pytest
 from django.db import connection
+from rest_framework.test import APIClient
 
 from plane.db.models import (
     ExtensionWebhookDelivery,
+    Issue,
     WorkItemMergeRequest,
     WorkItemOcrEvent,
     WorkItemOcrRun,
     WorkItemOcrStep,
+    WorkspaceAutomationSetting,
     WorkspaceExtension,
     WorkspaceExtensionKind,
 )
@@ -344,6 +347,30 @@ class TestReceiver:
         assert post_ocr(api_client, workspace, {**ocr_event(), **change}).status_code == 400
         assert not WorkItemOcrEvent.objects.exists()
 
+    def test_a_merge_request_number_above_ten_thousand_is_accepted(self, api_client, workspace):
+        register_ocr(workspace)
+
+        assert post_ocr(api_client, workspace, ocr_event(number=12345)).json() == {"status": "applied"}
+        assert WorkItemMergeRequest.objects.get().number == 12345
+
+    @pytest.mark.parametrize(
+        ("kind", "field"),
+        [
+            ("review.started", "harness"),
+            ("review.finished", "commitSha"),
+            ("fix.finished", "commitUrl"),
+            ("chain.finished", "reason"),
+            ("chain.finished", "headSha"),
+        ],
+    )
+    def test_a_non_string_optional_field_is_400_and_stores_nothing(self, api_client, workspace, kind, field):
+        register_ocr(workspace)
+        body = ocr_event(kind)
+        body["data"][field] = 42
+
+        assert post_ocr(api_client, workspace, body).status_code == 400
+        assert not ExtensionWebhookDelivery.objects.exists()
+
     def test_a_finished_step_with_a_bad_status_is_400_and_stores_nothing(self, api_client, workspace):
         register_ocr(workspace)
         body = ocr_event("review.finished")
@@ -374,6 +401,24 @@ class TestReceiver:
         mr = WorkItemMergeRequest.objects.get()
         assert mr.issue_id == issue.id and mr.title == "Fix the bonus"
 
+    def test_ocr_that_links_a_request_merged_before_moves_the_task_to_done(
+        self, api_client, workspace, create_user, mock_celery
+    ):
+        board = make_board(workspace, create_user, "NT")
+        bind_repo(board.project)
+        issue = make_issue(board, state=board.in_progress)
+        WorkspaceAutomationSetting.objects.create(workspace=workspace, auto_change_task_state=True)
+        register_ocr(workspace)
+        register_hub(workspace)
+        # The hub sent ``merged`` without a branch, so the request could not link.
+        assert post_hub(api_client, workspace, hub_event("merged", branch=None)).status_code == 200
+        assert Issue.objects.get(pk=issue.pk).state.name == "In Progress"
+
+        post_ocr(api_client, workspace, ocr_event(branch=f"fix/NT-{issue.sequence_id}-x"))
+
+        assert WorkItemMergeRequest.objects.get().issue_id == issue.id
+        assert Issue.objects.get(pk=issue.pk).state.name == "Done"
+
     def test_a_hub_event_after_ocr_keeps_the_ocr_fields(self, api_client, workspace, task):
         _, branch = task
         register_ocr(workspace)
@@ -396,10 +441,12 @@ class TestConcurrency:
         register_hub(workspace)
         post_hub(api_client, workspace, hub_event("opened", branch=branch))
         errors = []
+        statuses = []
 
         def send(call):
             try:
-                call()
+                # The test client is not thread safe: each thread gets its own.
+                statuses.append(call(APIClient()).status_code)
             except Exception as error:  # noqa: BLE001 - reported below
                 errors.append(error)
             finally:
@@ -409,16 +456,16 @@ class TestConcurrency:
             threading.Thread(
                 target=send,
                 args=(
-                    lambda: post_hub(
-                        api_client, workspace, hub_event("ci.finished", minutes=20, head_sha=HEAD_2, branch=branch)
+                    lambda client: post_hub(
+                        client, workspace, hub_event("ci.finished", minutes=20, head_sha=HEAD_2, branch=branch)
                     ),
                 ),
             ),
             threading.Thread(
                 target=send,
                 args=(
-                    lambda: post_ocr(
-                        api_client,
+                    lambda client: post_ocr(
+                        client,
                         workspace,
                         ocr_event("chain.finished", round=2, minutes=21, head_sha=HEAD_2, branch=branch),
                     ),
@@ -428,9 +475,10 @@ class TestConcurrency:
         for thread in threads:
             thread.start()
         for thread in threads:
-            thread.join()
+            thread.join(30)
+            assert not thread.is_alive()
 
-        assert errors == []
+        assert errors == [] and statuses == [200, 200]
         mr = WorkItemMergeRequest.objects.get()
         assert (mr.pipeline_status, mr.pipeline_sha, mr.ocr_result, mr.ocr_sha) == ("passed", HEAD_2, "passed", HEAD_2)
 
@@ -581,6 +629,33 @@ class TestValidated:
         self.finish(api_client, workspace, branch, pipeline_sha=HEAD_2, ocr_sha=HEAD_1)
 
         assert self.flags(admin_client, issue)[0] is False
+        assert WorkItemMergeRequest.objects.get().head_sha == HEAD_2
+
+    def test_checks_that_finish_on_the_old_head_after_a_push_are_not_validated(
+        self, admin_client, api_client, workspace, task
+    ):
+        issue, branch = task
+        post_hub(api_client, workspace, hub_event("opened", branch=branch, minutes=0, head_sha=HEAD_1))
+        ci = {"scope": "pipeline", "name": "pipeline", "status": "passed", "url": "p", "runId": "1"}
+        post_hub(api_client, workspace, hub_event("ci.finished", branch=branch, minutes=1, head_sha=HEAD_1, data=ci))
+        push = {"after": HEAD_2, "url": "u"}
+        post_hub(api_client, workspace, hub_event("pushed", branch=branch, minutes=2, head_sha=HEAD_2, data=push))
+        data = {"result": "passed", "reason": "", "rounds": 1, "finishedAt": "2026-12-15T02:03:00Z", "headSha": HEAD_1}
+        post_ocr(
+            api_client, workspace, ocr_event("chain.finished", minutes=3, branch=branch, head_sha=HEAD_1, data=data)
+        )
+
+        assert self.flags(admin_client, issue) == (False, [False])
+        assert WorkItemMergeRequest.objects.get().head_sha == HEAD_2
+
+    def test_a_rerun_on_the_same_head_takes_the_badge_over(self, admin_client, api_client, workspace, task):
+        issue, branch = task
+        self.finish(api_client, workspace, branch, pipeline_sha=HEAD_2, ocr_sha=HEAD_2)
+        data = {"result": "passed", "reason": "", "rounds": 1, "finishedAt": "2026-12-15T02:09:00Z", "headSha": HEAD_2}
+        rerun = ocr_event("chain.finished", chain="bbbbbbbbbbbb", minutes=9, branch=branch, head_sha=HEAD_2, data=data)
+        post_ocr(api_client, workspace, rerun)
+
+        assert self.flags(admin_client, issue) == (True, [False, True])
 
     def test_ocr_needing_a_person_is_not_validated(self, admin_client, api_client, workspace, task):
         issue, branch = task
