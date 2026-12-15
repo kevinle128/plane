@@ -88,6 +88,7 @@ export const OcrPage = observer(function OcrPage({ workspaceSlug, canEdit }: Pro
   const [baseUrl, setBaseUrl] = useState("");
   const [adminKey, setAdminKey] = useState("");
   const [kinds, setKinds] = useState<TOcrKind[]>(KINDS);
+  const [webhookUrl, setWebhookUrl] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isDisabling, setIsDisabling] = useState(false);
@@ -105,6 +106,7 @@ export const OcrPage = observer(function OcrPage({ workspaceSlug, canEdit }: Pro
     isInitialized.current = true;
     if (!extension) return;
     setBaseUrl(extension.base_url);
+    setWebhookUrl(extension.webhook_url);
     if (extension.kinds.length > 0) setKinds(KINDS.filter((kind) => extension.kinds.includes(kind)));
   }, [extension]);
 
@@ -121,11 +123,13 @@ export const OcrPage = observer(function OcrPage({ workspaceSlug, canEdit }: Pro
       const saved = await extensionService.saveOcr(workspaceSlug, {
         base_url: baseUrl.trim(),
         kinds,
+        webhook_url: webhookUrl.trim(),
         ...(adminKey.trim() ? { admin_key: adminKey.trim() } : {}),
       });
       setAdminKey("");
       // The server stores the canonical URL; the form must show it, or a blank key would no longer match.
       setBaseUrl(saved.base_url);
+      setWebhookUrl(saved.webhook_url);
       await refresh(saved);
       setToast({ type: "success", title: t("extensions.ocr.saved") });
     } catch (failure) {
@@ -228,6 +232,17 @@ export const OcrPage = observer(function OcrPage({ workspaceSlug, canEdit }: Pro
               ))}
             </div>
           </fieldset>
+          <InputField
+            size="lg"
+            orientation="vertical"
+            type="url"
+            name="ocr-webhook-url"
+            label={t("extensions.ocr.webhook_url_label")}
+            hint={t("extensions.ocr.webhook_url_hint")}
+            disabled={!canEdit}
+            value={webhookUrl}
+            onChange={(event) => setWebhookUrl(event.target.value)}
+          />
           {formError && (
             <p role="alert" className="text-caption-sm-regular text-danger-primary">
               {formError}
