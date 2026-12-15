@@ -38,10 +38,14 @@ async function copyText(text: string): Promise<boolean> {
   return copyWithTextarea(text);
 }
 
-type Props = { sessionId: string };
+type Props = {
+  sessionId: string;
+  /** Show no "Copy session ID" label until the click; then the label reads "Copied". */
+  compact?: boolean;
+};
 
 /** The session ID in code font with a copy action. After a click the label reads "Copied". */
-export function CopySessionId({ sessionId }: Props) {
+export function CopySessionId({ sessionId, compact = false }: Props) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -64,8 +68,10 @@ export function CopySessionId({ sessionId }: Props) {
     >
       <CopyOutline className="size-3.5 shrink-0" aria-hidden="true" />
       <span className="truncate font-code">{sessionId}</span>
+      {compact && <span className="sr-only">{t("work_item_timeline.copy_session_id")}</span>}
       <span className="font-medium" aria-live="polite">
-        {copied ? t("work_item_timeline.copied") : t("work_item_timeline.copy_session_id")}
+        {copied && t("work_item_timeline.copied")}
+        {!copied && !compact && t("work_item_timeline.copy_session_id")}
       </span>
     </button>
   );

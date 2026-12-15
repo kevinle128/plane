@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-export type TWorkspaceExtensionKind = "agent_memory" | "git_event_hub";
+export type TWorkspaceExtensionKind = "agent_memory" | "git_event_hub" | "ocr";
 export type TWorkspaceExtensionStatus = "registered" | "disabled";
 
 type TExtensionUser = { id: string; display_name: string; avatar_url: string | null };
@@ -52,8 +52,25 @@ export type TGitEventHubExtension = {
   last_delivery_at: string | null;
 };
 
+/** Event kinds of the OCR `ocr-event v1` contract. */
+export type TOcrKind = "review.started" | "review.finished" | "fix.started" | "fix.finished" | "chain.finished";
+
+/** The OCR extension of a workspace. The API never returns the key. */
+export type TOcrExtension = {
+  kind: "ocr";
+  status: TWorkspaceExtensionStatus;
+  base_url: string;
+  has_admin_key: boolean;
+  enabled_by: TExtensionUser | null;
+  enabled_at: string | null;
+  last_error: string;
+  kinds: TOcrKind[];
+  /** Time Plane stored the last event of OCR, or null when none arrived. */
+  last_delivery_at: string | null;
+};
+
 /** One item of the extension list. `kind` tells which shape it has. */
-export type TWorkspaceExtensionItem = TWorkspaceExtension | TGitEventHubExtension;
+export type TWorkspaceExtensionItem = TWorkspaceExtension | TGitEventHubExtension | TOcrExtension;
 
 export type TExtensionList = {
   extensions: TWorkspaceExtensionItem[];
@@ -84,6 +101,43 @@ export type TGitEventHubDelivery = {
   number: number;
   branch: string;
   linked_key: string | null;
+};
+
+/** `admin_key` is optional: a blank key keeps the stored one when the URL is unchanged. */
+export type TOcrSaveInput = {
+  base_url: string;
+  admin_key?: string;
+  kinds: TOcrKind[];
+};
+
+export type TOcrDisableResult = {
+  extension: TOcrExtension;
+  remote_errors: string[];
+};
+
+/** One event that Plane received from OCR. `linked_key` is the task key (`NT-42`), or null when unlinked. */
+export type TOcrDelivery = {
+  id: string;
+  occurred_at: string;
+  received_at: string;
+  provider: TGitEventHubProvider;
+  kind: TOcrKind;
+  repo: string;
+  number: number;
+  branch: string;
+  linked_key: string | null;
+  /** Round of a review or fix event; null for `chain.finished`. */
+  round: number | null;
+  /** Agent of a review or fix event; empty for `chain.finished`. */
+  harness: string;
+  /** Issues that `review.finished` found; null when not known. */
+  findings: number | null;
+  /** Result of `chain.finished`; empty for the other kinds. */
+  result: TWorkItemOcrResult;
+  /** Rounds of `chain.finished`; null for the other kinds. */
+  rounds: number | null;
+  /** Commit that `fix.finished` pushed; empty when none. */
+  commit_sha: string;
 };
 
 export type TAgentMemoryTeam = { team_id: string; name: string };
@@ -187,10 +241,67 @@ export type TWorkItemMergeRequest = {
   closed_at: string | null;
   /** Oldest first. */
   events: TWorkItemMergeRequestEvent[];
+  /** The latest pipeline run and OCR both passed on the current head commit. The API computes it. */
+  validated: boolean;
+};
+
+export type TWorkItemOcrStepStatus = "running" | "done" | "failed" | "timed_out";
+
+/** One review or fix session of an OCR round. */
+export type TWorkItemOcrStep = {
+  round: number;
+  step: "review" | "fix";
+  /** Agent that ran the step, for example "Codex". */
+  harness: string;
+  /** The first session id of the step; empty until OCR sends it. */
+  session_id: string;
+  session_ids: string[];
+  status: TWorkItemOcrStepStatus;
+  started_at: string | null;
+  /** Null while the step runs. */
+  finished_at: string | null;
+  /** Issues that a review found. Null when not known. */
+  findings: number | null;
+  /** Issues that a fix fixed. Null when not known. */
+  fixed: number | null;
+  commit_sha: string;
+  /** Empty when the step pushed no commit. */
+  commit_url: string;
+  /** The review only reported its issues, because no fix round was left. */
+  report_only: boolean;
+};
+
+/** Empty while the chain runs. */
+export type TWorkItemOcrResult = "" | "passed" | "needs_person" | "failed";
+
+/** One OCR review and fix chain on a merge request: one block of the Timeline. */
+export type TWorkItemOcrRun = {
+  id: string;
+  chain_id: string;
+  merge_request_id: string;
+  provider: TGitEventHubProvider;
+  repo: string;
+  number: number;
+  /** Address of the merge request. */
+  url: string;
+  rounds: number;
+  max_rounds: number;
+  result: TWorkItemOcrResult;
+  reason: string;
+  head_sha: string;
+  /** The run passed on the current head commit and the latest pipeline run passed there too. The API computes it. */
+  validated: boolean;
+  started_at: string | null;
+  /** Null while the chain runs. */
+  finished_at: string | null;
+  /** By round, and the review before the fix in each round. */
+  steps: TWorkItemOcrStep[];
 };
 
 export type TWorkItemTimeline = {
   sessions: TWorkItemSession[];
   state_changes: TWorkItemAutoStateChange[];
   merge_requests: TWorkItemMergeRequest[];
+  /** OCR sessions show only as steps of these runs, never in `sessions`. */
+  ocr_runs: TWorkItemOcrRun[];
 };

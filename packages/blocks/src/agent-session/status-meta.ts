@@ -5,8 +5,11 @@
  */
 
 import type { IconGlyph } from "@makeplane/propel/components/icon";
-import { CircleDashedOutline, PauseOutline, TickCircleOutline } from "@makeplane/propel/icons";
+import { AlertCircleOutline, CircleDashedOutline, PauseOutline, TickCircleOutline } from "@makeplane/propel/icons";
 import type { TWorkItemSessionState } from "@plane/types";
+
+/** A session state, or `failed` for an OCR step that failed or timed out. */
+export type TSessionStatus = TWorkItemSessionState | "failed";
 
 export type TSessionStatusMeta = {
   icon: IconGlyph;
@@ -18,7 +21,7 @@ export type TSessionStatusMeta = {
   spin: boolean;
 };
 
-const STATUS_META: Record<TWorkItemSessionState, TSessionStatusMeta> = {
+const STATUS_META: Record<TSessionStatus, TSessionStatusMeta> = {
   active: {
     icon: CircleDashedOutline,
     labelKey: "work_item_timeline.status.active",
@@ -37,9 +40,15 @@ const STATUS_META: Record<TWorkItemSessionState, TSessionStatusMeta> = {
     textClass: "text-success-primary",
     spin: false,
   },
+  failed: {
+    icon: AlertCircleOutline,
+    labelKey: "work_item_timeline.status.failed",
+    textClass: "text-danger-primary",
+    spin: false,
+  },
 };
 
 /** Icon, label key and semantic color of an agent session state. */
-export function getSessionStatusMeta(state: TWorkItemSessionState): TSessionStatusMeta {
+export function getSessionStatusMeta(state: TSessionStatus): TSessionStatusMeta {
   return STATUS_META[state];
 }

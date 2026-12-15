@@ -22,7 +22,7 @@ type Props = {
   showConnector: boolean;
 };
 
-/** Re-render interval that keeps the duration of a running session moving between refetches. */
+/** Re-render interval that keeps the duration of a running session or OCR step moving between refetches. */
 const SESSION_TICK_MS = 30_000;
 
 const SESSION_ACTION_KEYS: Record<TWorkItemSession["state"], string> = {
@@ -33,17 +33,22 @@ const SESSION_ACTION_KEYS: Record<TWorkItemSession["state"], string> = {
 
 export const getSessionCardId = (sessionId: string) => `work-item-session-${sessionId}`;
 
+/** While `running` is true, re-render on an interval so the duration of a running item keeps moving between refetches. */
+export function useRunningTick(running: boolean): void {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => setTick((count) => count + 1), SESSION_TICK_MS);
+    return () => clearInterval(timer);
+  }, [running]);
+}
+
 /** One agent session of the work item: who ran it, where, its state and time, and the latest recap. */
 export const SessionCard = observer(function SessionCard({ session, showConnector }: Props) {
   const { t, currentLocale } = useTranslation();
   const isCompleted = session.state === "completed";
   // A running session has no end time, so a timer re-renders the card to keep its duration moving.
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    if (isCompleted) return;
-    const timer = setInterval(() => setTick((count) => count + 1), SESSION_TICK_MS);
-    return () => clearInterval(timer);
-  }, [isCompleted]);
+  useRunningTick(!isCompleted);
   const now = new Date();
   const name = session.user?.display_name || session.user_name;
   const startedAt = session.started_at;

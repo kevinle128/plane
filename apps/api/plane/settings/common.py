@@ -182,6 +182,8 @@ API_KEY_RATE_LIMIT = os.environ.get("API_KEY_RATE_LIMIT", "60/minute")
 AGENT_MEMORY_WEBHOOK_URL = os.environ.get("AGENT_MEMORY_WEBHOOK_URL", "")
 # Address the hub posts to for Git Event Hub (without the workspace slug); empty means the public origin.
 GIT_EVENT_HUB_WEBHOOK_BASE = os.environ.get("GIT_EVENT_HUB_WEBHOOK_BASE", "")
+# Same meaning for OCR: the full prefix up to ``/api/v1/integrations/ocr/webhook/``; empty means the public origin.
+OCR_WEBHOOK_BASE = os.environ.get("OCR_WEBHOOK_BASE", "")
 
 # Django Auth Backend
 AUTHENTICATION_BACKENDS = ("django.contrib.auth.backends.ModelBackend",)  # default

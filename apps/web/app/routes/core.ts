@@ -309,6 +309,10 @@ export const coreRoutes: RouteConfigEntry[] = [
             "./(all)/[workspaceSlug]/(settings)/settings/(workspace)/integrations/git-event-hub/page.tsx"
           ),
           route(
+            ":workspaceSlug/settings/integrations/ocr",
+            "./(all)/[workspaceSlug]/(settings)/settings/(workspace)/integrations/ocr/page.tsx"
+          ),
+          route(
             ":workspaceSlug/settings/integrations/:harness",
             "./(all)/[workspaceSlug]/(settings)/settings/(workspace)/integrations/[harness]/page.tsx"
           ),

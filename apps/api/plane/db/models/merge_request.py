@@ -44,6 +44,14 @@ class WorkItemMergeRequest(BaseModel):
     pipeline_url = models.CharField(max_length=2048, blank=True, default="")
     pipeline_at = models.DateTimeField(null=True, blank=True)
     head_sha = models.CharField(max_length=64, blank=True, default="")
+    # When ``head_sha`` was last set by an event; an older event never moves the head back.
+    head_at = models.DateTimeField(null=True, blank=True)
+    # The head that the latest finished pipeline run checked.
+    pipeline_sha = models.CharField(max_length=64, blank=True, default="")
+    # The latest OCR chain result (passed, needs_person, failed) and the head it applies to.
+    ocr_result = models.CharField(max_length=16, blank=True, default="")
+    ocr_sha = models.CharField(max_length=64, blank=True, default="")
+    ocr_at = models.DateTimeField(null=True, blank=True)
     opened_at = models.DateTimeField(null=True, blank=True)
     merged_at = models.DateTimeField(null=True, blank=True)
     closed_at = models.DateTimeField(null=True, blank=True)

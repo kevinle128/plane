@@ -131,6 +131,15 @@ from .extension import (
 
 from .merge_request import MergeRequestState, WorkItemMergeRequest, WorkItemMergeRequestEvent
 
+from .ocr import (
+    OcrRunResult,
+    OcrStepKind,
+    OcrStepStatus,
+    WorkItemOcrEvent,
+    WorkItemOcrRun,
+    WorkItemOcrStep,
+)
+
 from .work_item_session import (
     WorkItemAutoStateChange,
     WorkItemAutoStateReason,

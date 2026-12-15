@@ -30,4 +30,15 @@ describe("getSessionStatusMeta", () => {
     expect(getSessionStatusMeta("active")).toMatchObject({ textClass: "text-accent-primary", spin: true });
     expect(getSessionStatusMeta("completed")).toMatchObject({ textClass: "text-success-primary", spin: false });
   });
+
+  it("shows a failed OCR step in the danger color with its own icon and label", () => {
+    const failed = getSessionStatusMeta("failed");
+
+    expect(failed).toMatchObject({
+      labelKey: "work_item_timeline.status.failed",
+      textClass: "text-danger-primary",
+      spin: false,
+    });
+    expect(STATES.map((state) => getSessionStatusMeta(state).icon)).not.toContain(failed.icon);
+  });
 });

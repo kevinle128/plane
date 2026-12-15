@@ -159,6 +159,11 @@ class FakeGitEventHub:
     for an unknown consumer.
     """
 
+    admin_key = HUB_ADMIN_KEY
+    read_key = HUB_READ_KEY
+    kinds = HUB_KINDS
+    providers = HUB_PROVIDERS  # None: the remote system has no providers and refuses the field
+
     def __init__(self):
         self.subscriptions = {}  # consumer -> {url, secret, kinds, providers}
         self.calls = []
@@ -181,9 +186,9 @@ class FakeGitEventHub:
         override = self.overrides.pop((method, route), None)
         if override is not None:
             return override(call) if callable(override) else override
-        if headers.get("Authorization") == f"Bearer {HUB_READ_KEY}":
+        if headers.get("Authorization") == f"Bearer {self.read_key}":
             return raw_response(403, {"error": "forbidden"})
-        if headers.get("Authorization") != f"Bearer {HUB_ADMIN_KEY}":
+        if headers.get("Authorization") != f"Bearer {self.admin_key}":
             return raw_response(401, {"error": "unauthorized"})
         if route == "/api/admin/check":
             return raw_response(200, {"status": "ok"})
@@ -194,11 +199,17 @@ class FakeGitEventHub:
             return raw_response(400, {"error": "invalid_consumer"})
         if method == "PUT":
             kinds, providers = payload.get("kinds"), payload.get("providers")
-            if not kinds or not providers or not set(kinds) <= HUB_KINDS or not set(providers) <= HUB_PROVIDERS:
+            if not kinds or not set(kinds) <= self.kinds:
+                return raw_response(400, {"error": "invalid_subscription"})
+            if self.providers is None:
+                if set(payload) - {"url", "secret", "kinds"} or not 16 <= len(str(payload.get("secret", ""))) <= 256:
+                    return raw_response(400, {"error": "invalid_subscription"})
+            elif not providers or not set(providers) <= self.providers:
                 return raw_response(400, {"error": "invalid_subscription"})
             if not str(payload.get("url", "")).startswith(("http://", "https://")) or not payload.get("secret"):
                 return raw_response(400, {"error": "invalid_subscription"})
-            self.subscriptions[consumer] = {key: payload[key] for key in ("url", "secret", "kinds", "providers")}
+            fields = ("url", "secret", "kinds") + (() if self.providers is None else ("providers",))
+            self.subscriptions[consumer] = {key: payload[key] for key in fields}
             return raw_response(200, self._subscription_body(consumer))
         if method == "GET":
             if consumer not in self.subscriptions:
@@ -216,7 +227,7 @@ class FakeGitEventHub:
             "consumer": consumer,
             "url": subscription["url"],
             "kinds": subscription["kinds"],
-            "providers": subscription["providers"],
+            **({} if self.providers is None else {"providers": subscription["providers"]}),
             "createdAt": "2026-12-15T02:00:00Z",
             "updatedAt": "2026-12-15T02:00:00Z",
         }
@@ -226,4 +237,29 @@ def install_fake_git_event_hub(mocker, fake=None):
     """Patch the Git Event Hub transport with ``fake`` and return it."""
     fake = fake or FakeGitEventHub()
     mocker.patch("plane.extensions.git_event_hub_client._send", side_effect=fake)
+    return fake
+
+
+OCR_URL = "http://10.42.0.1:3013"
+OCR_ADMIN_KEY = "ocr-admin-key-00001"
+OCR_KINDS = {"review.started", "review.finished", "fix.started", "fix.finished", "chain.finished"}
+
+
+class FakeOcr(FakeGitEventHub):
+    """A fake OCR admin API at the transport boundary (``ocr_client._send``).
+
+    Same routes as the hub with the OCR rules: a PUT body with a field other than ``url``,
+    ``secret`` and ``kinds`` is refused with 400, and a secret has 16 to 256 characters.
+    """
+
+    admin_key = OCR_ADMIN_KEY
+    read_key = "ocr-read-key-000002"
+    kinds = OCR_KINDS
+    providers = None
+
+
+def install_fake_ocr(mocker, fake=None):
+    """Patch the OCR transport with ``fake`` and return it."""
+    fake = fake or FakeOcr()
+    mocker.patch("plane.extensions.ocr_client._send", side_effect=fake)
     return fake

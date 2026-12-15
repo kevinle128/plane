@@ -9,10 +9,11 @@ import type {
   TWorkItemAutoStateChange,
   TWorkItemMergeRequest,
   TWorkItemMergeRequestEvent,
+  TWorkItemOcrRun,
   TWorkItemSession,
   TWorkItemTimeline,
 } from "@plane/types";
-import { buildTimelineItems, isShownMergeRequestEvent } from "./timeline-items";
+import { buildTimelineItems, isShownMergeRequestEvent, showsValidatedBadge } from "./timeline-items";
 
 const session = (id: string, startedAt: string | null): TWorkItemSession => ({
   session_id: id,
@@ -70,9 +71,30 @@ const mergeRequest = (id: string, events: TWorkItemMergeRequestEvent[]): TWorkIt
   merged_at: null,
   closed_at: null,
   events,
+  validated: false,
 });
 
-const empty: TWorkItemTimeline = { sessions: [], state_changes: [], merge_requests: [] };
+const ocrRun = (id: string, startedAt: string | null, overrides: Partial<TWorkItemOcrRun> = {}): TWorkItemOcrRun => ({
+  id,
+  chain_id: `chain-${id}`,
+  merge_request_id: "mr1",
+  provider: "gitlab",
+  repo: "vtc/core/wallet",
+  number: 128,
+  url: "",
+  rounds: 1,
+  max_rounds: 3,
+  result: "passed",
+  reason: "",
+  head_sha: "9be41d2",
+  validated: false,
+  started_at: startedAt,
+  finished_at: null,
+  steps: [],
+  ...overrides,
+});
+
+const empty: TWorkItemTimeline = { sessions: [], state_changes: [], merge_requests: [], ocr_runs: [] };
 
 const keys = (timeline: TWorkItemTimeline, order: "asc" | "desc") =>
   buildTimelineItems(timeline, order).map((item) => item.key);
@@ -124,6 +146,7 @@ describe("buildTimelineItems", () => {
 describe("buildTimelineItems with merge requests", () => {
   it("orders merge request events with sessions and state changes by time", () => {
     const timeline: TWorkItemTimeline = {
+      ...empty,
       sessions: [session("s1", "2026-12-14T09:12:00Z")],
       state_changes: [change("c1", "2026-12-14T09:12:00Z")],
       merge_requests: [
@@ -228,6 +251,106 @@ describe("buildTimelineItems with merge requests", () => {
     } as unknown as TWorkItemTimeline;
 
     expect(keys(legacy, "asc")).toEqual(["session-a"]);
+  });
+});
+
+describe("buildTimelineItems with OCR runs", () => {
+  it("places one OCR block per run by its start time", () => {
+    const timeline: TWorkItemTimeline = {
+      ...empty,
+      sessions: [session("s1", "2026-12-14T09:12:00Z")],
+      merge_requests: [
+        mergeRequest("mr1", [
+          pipeline("e1", "2026-12-14T10:03:00Z", { status: "failed" }),
+          pipeline("e2", "2026-12-14T10:35:00Z"),
+        ]),
+      ],
+      ocr_runs: [ocrRun("late", "2026-12-14T11:31:00Z"), ocrRun("early", "2026-12-14T10:04:00Z")],
+    };
+
+    expect(keys(timeline, "asc")).toEqual([
+      "session-s1",
+      "merge-request-mr1-e1",
+      "ocr-run-early",
+      "merge-request-mr1-e2",
+      "ocr-run-late",
+    ]);
+    expect(keys(timeline, "desc")).toEqual([
+      "ocr-run-late",
+      "merge-request-mr1-e2",
+      "ocr-run-early",
+      "merge-request-mr1-e1",
+      "session-s1",
+    ]);
+  });
+
+  it("gives the OCR block its run", () => {
+    const run = ocrRun("r1", "2026-12-14T10:04:00Z");
+    const [item] = buildTimelineItems({ ...empty, ocr_runs: [run] }, "asc");
+
+    expect(item).toEqual({ kind: "ocr_run", key: "ocr-run-r1", at: Date.parse("2026-12-14T10:04:00Z"), run });
+  });
+
+  it("keeps a run without a readable start time", () => {
+    expect(keys({ ...empty, ocr_runs: [ocrRun("x", null)] }, "asc")).toEqual(["ocr-run-x"]);
+  });
+
+  it("accepts a timeline without the OCR run list", () => {
+    const legacy = { ...empty, ocr_runs: undefined } as unknown as TWorkItemTimeline;
+
+    expect(buildTimelineItems(legacy, "asc")).toEqual([]);
+  });
+});
+
+describe("showsValidatedBadge", () => {
+  const itemOf = (timeline: TWorkItemTimeline) => buildTimelineItems(timeline, "asc")[0];
+
+  it("shows the badge on a passed OCR run that the API marks validated", () => {
+    expect(
+      showsValidatedBadge(itemOf({ ...empty, ocr_runs: [ocrRun("r", "2026-12-14T10:04:00Z", { validated: true })] }))
+    ).toBe(true);
+  });
+
+  it("does not show the badge on an older passed run, a run that did not pass, or a running run", () => {
+    for (const run of [
+      ocrRun("old", "2026-12-14T10:04:00Z", { validated: false }),
+      ocrRun("np", "2026-12-14T10:04:00Z", { result: "needs_person", validated: true }),
+      ocrRun("run", "2026-12-14T10:04:00Z", { result: "", validated: true }),
+    ]) {
+      expect(showsValidatedBadge(itemOf({ ...empty, ocr_runs: [run] }))).toBe(false);
+    }
+  });
+
+  it("shows the badge on the merge row of a validated merge request", () => {
+    const mr = { ...mergeRequest("mr1", [event("m", "merged", "2026-12-14T11:40:00Z")]), validated: true };
+
+    expect(showsValidatedBadge(itemOf({ ...empty, merge_requests: [mr] }))).toBe(true);
+  });
+
+  it("never shows the badge on the pipeline row or the other merge request rows", () => {
+    const mr = {
+      ...mergeRequest("mr1", [
+        event("o", "opened", "2026-12-14T10:01:00Z"),
+        event("p", "pushed", "2026-12-14T10:31:00Z"),
+        pipeline("c", "2026-12-14T10:35:00Z"),
+      ]),
+      validated: true,
+    };
+
+    for (const item of buildTimelineItems({ ...empty, merge_requests: [mr] }, "asc")) {
+      expect(showsValidatedBadge(item)).toBe(false);
+    }
+  });
+
+  it("does not show the badge on the merge row of a merge request that is not validated", () => {
+    const mr = mergeRequest("mr1", [event("m", "merged", "2026-12-14T11:40:00Z")]);
+
+    expect(showsValidatedBadge(itemOf({ ...empty, merge_requests: [mr] }))).toBe(false);
+  });
+
+  it("does not show the badge on sessions or automatic state changes", () => {
+    expect(showsValidatedBadge(itemOf({ ...empty, sessions: [session("s", "2026-12-14T09:00:00Z")] }))).toBe(false);
+    expect(showsValidatedBadge(itemOf({ ...empty, state_changes: [change("c", "2026-12-14T09:00:00Z")] }))).toBe(false);
   });
 });
 

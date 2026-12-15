@@ -16,6 +16,10 @@ import type {
   TGitEventHubDisableResult,
   TGitEventHubExtension,
   TGitEventHubSaveInput,
+  TOcrDelivery,
+  TOcrDisableResult,
+  TOcrExtension,
+  TOcrSaveInput,
   TWorkItemTimeline,
   TWorkspaceExtension,
 } from "@plane/types";
@@ -129,7 +133,43 @@ export class ExtensionService extends APIService {
       });
   }
 
-  /** Agent sessions, merge requests and automatic state changes of one work item. */
+  /** The OCR extension, or `null` when it was never saved. */
+  async getOcr(workspaceSlug: string): Promise<TOcrExtension | null> {
+    return this.get(`${this.base(workspaceSlug)}/ocr/`)
+      .then((response) => response?.data as TOcrExtension)
+      .catch((error) => {
+        const failure = toExtensionError(error);
+        if (failure.status === 404) return null;
+        throw failure;
+      });
+  }
+
+  async saveOcr(workspaceSlug: string, data: TOcrSaveInput): Promise<TOcrExtension> {
+    return this.put(`${this.base(workspaceSlug)}/ocr/`, data)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw toExtensionError(error);
+      });
+  }
+
+  async disableOcr(workspaceSlug: string): Promise<TOcrDisableResult> {
+    return this.delete(`${this.base(workspaceSlug)}/ocr/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw toExtensionError(error);
+      });
+  }
+
+  /** The last events Plane received from OCR, newest first. */
+  async listOcrDeliveries(workspaceSlug: string): Promise<TOcrDelivery[]> {
+    return this.get(`${this.base(workspaceSlug)}/ocr/deliveries/`)
+      .then((response) => response?.data?.deliveries ?? [])
+      .catch((error) => {
+        throw toExtensionError(error);
+      });
+  }
+
+  /** Agent sessions, merge requests, OCR runs and automatic state changes of one work item. */
   async getWorkItemTimeline(workspaceSlug: string, projectId: string, issueId: string): Promise<TWorkItemTimeline> {
     return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/issues/${issueId}/timeline/`)
       .then((response) => response?.data)

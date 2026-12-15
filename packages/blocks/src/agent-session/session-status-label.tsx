@@ -6,12 +6,12 @@
 
 import { Icon } from "@makeplane/propel/components/icon";
 import { useTranslation } from "@plane/i18n";
-import type { TWorkItemSessionState } from "@plane/types";
 import { cn } from "@plane/utils";
 import { getSessionStatusMeta } from "./status-meta";
+import type { TSessionStatus } from "./status-meta";
 
 type Props = {
-  state: TWorkItemSessionState;
+  state: TSessionStatus;
   className?: string;
 };
 

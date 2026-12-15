@@ -22,10 +22,13 @@ import { mergeRequestRef, pipelineHeadSha, repoName, shortSha } from "@plane/blo
 import { useTranslation } from "@plane/i18n";
 import type { TWorkItemMergeRequest, TWorkItemMergeRequestEvent } from "@plane/types";
 import { calculateTimeAgo, renderFormattedDate, renderFormattedTime } from "@plane/utils";
+import { ValidatedBadge } from "./validated-badge";
 
 type Props = {
   mergeRequest: TWorkItemMergeRequest;
   event: TWorkItemMergeRequestEvent;
+  /** Show the Validated badge on this row. */
+  validated: boolean;
   /** Draw the activity rail down to the next entry. */
   showConnector: boolean;
 };
@@ -76,7 +79,7 @@ const safeUrl = (value: string | undefined): string | null => {
  * One merge request event on the Timeline: opened, pushed, a pipeline result, merged or closed. Each row shows
  * the actor on the forge, what happened, and the links of that event.
  */
-export function MergeRequestEventRow({ mergeRequest, event, showConnector }: Props) {
+export function MergeRequestEventRow({ mergeRequest, event, validated, showConnector }: Props) {
   const { t } = useTranslation();
   const ref = (
     <span className="font-medium text-primary">
@@ -172,7 +175,13 @@ export function MergeRequestEventRow({ mergeRequest, event, showConnector }: Pro
           {t("work_item_timeline.merge_request.merged")} {ref} {inRepo}
         </>
       );
-      extra = mergeRequestLink;
+      extra =
+        validated || mergeRequestLink ? (
+          <>
+            {validated && <ValidatedBadge />}
+            {mergeRequestLink}
+          </>
+        ) : null;
       break;
     }
     case "closed": {
