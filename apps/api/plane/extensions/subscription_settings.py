@@ -23,6 +23,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from plane.db.models import WorkspaceExtension, WorkspaceExtensionStatus
+from plane.extensions.agent_memory_settings import MAX_WEBHOOK_URL_LENGTH
 from plane.extensions.common import ExtensionError, workspace_lock
 from plane.license.utils.encryption import decrypt_data, encrypt_data
 
@@ -77,6 +78,32 @@ class SubscriptionService:
             parts = urlsplit(settings.WEB_URL or "")
             base = f"{parts.scheme}://{parts.netloc}{self.webhook_path}"
         return f"{base.rstrip('/')}/{workspace.slug}/"
+
+    def webhook_url(self, row, workspace):
+        """The address of the workspace, or the default."""
+        stored = ((row.config or {}).get("webhook_url") if row is not None else "") or ""
+        return stored or self.default_webhook_url(workspace)
+
+    def _checked_webhook_url(self, value):
+        """An empty value means the default. Anything else must be an absolute http or https URL."""
+        value = (value or "").strip()
+        if not value:
+            return ""
+        invalid = ExtensionError(f"{self.prefix}_webhook_url_invalid", 400)
+        if len(value) > MAX_WEBHOOK_URL_LENGTH or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value):
+            raise invalid
+        try:
+            parts = urlsplit(value)
+            hostname = parts.hostname
+            parts.port  # noqa: B018 - raises ValueError on a bad port
+        except ValueError:
+            raise invalid
+        if parts.scheme not in ("http", "https") or not hostname:
+            raise invalid
+        # No credentials in the address: it is stored in plain text and shown to workspace members.
+        if parts.username is not None or parts.password is not None or parts.fragment:
+            raise invalid
+        return value
 
     @staticmethod
     def _checked_choices(value, allowed, code):
@@ -144,14 +171,22 @@ class SubscriptionService:
         except self.error as error:
             self._log_failure("delete", error)
 
-    def save(self, workspace, user, base_url, supplied_key, kinds, providers=None):
-        """Check the key, upsert the subscription and store the connection. Returns the row."""
+    def save(self, workspace, user, base_url, supplied_key, kinds, providers=None, webhook_address=""):
+        """Check the key, upsert the subscription and store the connection. Returns the row.
+
+        ``webhook_address`` is the address the remote system posts to; empty means the default.
+        """
         base_url = self._checked_base_url(base_url)
+        webhook_address = self._checked_webhook_url(webhook_address)
         kinds = self._checked_choices(kinds, self.kinds, f"{self.prefix}_kinds_invalid")
         if self.providers is not None:
             providers = self._checked_choices(providers, self.providers, f"{self.prefix}_providers_invalid")
         consumer = self.consumer_id(workspace)
-        url = self.default_webhook_url(workspace)
+        default_url = self.default_webhook_url(workspace)
+        if webhook_address == default_url:
+            # The form shows the default; storing it would hide a later change of the default.
+            webhook_address = ""
+        url = webhook_address or default_url
 
         with workspace_lock(workspace):
             row = self.get_extension(workspace)
@@ -208,6 +243,8 @@ class SubscriptionService:
                     row.config = (
                         {"kinds": kinds} if self.providers is None else {"kinds": kinds, "providers": providers}
                     )
+                    if webhook_address:
+                        row.config["webhook_url"] = webhook_address
                     row.status = WorkspaceExtensionStatus.REGISTERED
                     row.enabled_by = user
                     row.enabled_at = timezone.now()

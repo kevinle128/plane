@@ -147,6 +147,7 @@ class GitEventHubExtensionEndpoint(BaseAPIView):
                 _text_field(request, "admin_key"),
                 request.data.get("kinds"),
                 request.data.get("providers"),
+                _text_field(request, "webhook_url"),
             )
         except ExtensionError as error:
             return error_response(error)
@@ -186,6 +187,7 @@ class OcrExtensionEndpoint(BaseAPIView):
                 _text_field(request, "base_url"),
                 _text_field(request, "admin_key"),
                 request.data.get("kinds"),
+                webhook_address=_text_field(request, "webhook_url"),
             )
         except ExtensionError as error:
             return error_response(error)

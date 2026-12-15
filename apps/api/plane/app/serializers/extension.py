@@ -24,6 +24,7 @@ from plane.db.models import (
     WorkspaceExtension,
     WorkspaceExtensionKind,
 )
+from plane.extensions import git_event_hub_settings, ocr_settings
 from plane.extensions.agent_memory_settings import webhook_url
 from plane.extensions.merge_requests import is_validated
 
@@ -85,9 +86,11 @@ class GitEventHubExtensionSerializer(serializers.ModelSerializer):
     """The Git Event Hub connection. Same secrecy rules as :class:`ExtensionSerializer`."""
 
     delivery_model = WorkItemMergeRequestEvent
+    settings_service = git_event_hub_settings
 
     has_admin_key = serializers.SerializerMethodField()
     enabled_by = serializers.SerializerMethodField()
+    webhook_url = serializers.SerializerMethodField()
     kinds = serializers.SerializerMethodField()
     providers = serializers.SerializerMethodField()
     last_delivery_at = serializers.SerializerMethodField()
@@ -102,6 +105,7 @@ class GitEventHubExtensionSerializer(serializers.ModelSerializer):
             "enabled_by",
             "enabled_at",
             "last_error",
+            "webhook_url",
             "kinds",
             "providers",
             "last_delivery_at",
@@ -113,6 +117,9 @@ class GitEventHubExtensionSerializer(serializers.ModelSerializer):
 
     def get_enabled_by(self, instance):
         return _user_card(instance.enabled_by)
+
+    def get_webhook_url(self, instance):
+        return self.settings_service.webhook_url(instance, instance.workspace)
 
     def get_kinds(self, instance):
         return (instance.config or {}).get("kinds", [])
@@ -140,6 +147,7 @@ class OcrExtensionSerializer(GitEventHubExtensionSerializer):
     """The OCR connection: the hub fields without providers, with the last OCR delivery."""
 
     delivery_model = WorkItemOcrEvent
+    settings_service = ocr_settings
 
     class Meta(GitEventHubExtensionSerializer.Meta):
         fields = [name for name in GitEventHubExtensionSerializer.Meta.fields if name != "providers"]

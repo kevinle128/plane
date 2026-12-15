@@ -33,5 +33,6 @@ error_status = service.error_status
 get_extension = service.get_extension
 consumer_id = service.consumer_id
 default_webhook_url = service.default_webhook_url
+webhook_url = service.webhook_url
 save = service.save
 disable = service.disable

@@ -46,6 +46,8 @@ export type TGitEventHubExtension = {
   enabled_by: TExtensionUser | null;
   enabled_at: string | null;
   last_error: string;
+  /** The address the remote system posts to: the one saved for the workspace, or the default. */
+  webhook_url: string;
   kinds: TGitEventHubKind[];
   providers: TGitEventHubProvider[];
   /** Time Plane stored the last event of the hub, or null when none arrived. */
@@ -64,6 +66,8 @@ export type TOcrExtension = {
   enabled_by: TExtensionUser | null;
   enabled_at: string | null;
   last_error: string;
+  /** The address the remote system posts to: the one saved for the workspace, or the default. */
+  webhook_url: string;
   kinds: TOcrKind[];
   /** Time Plane stored the last event of OCR, or null when none arrived. */
   last_delivery_at: string | null;
@@ -83,6 +87,8 @@ export type TGitEventHubSaveInput = {
   admin_key?: string;
   kinds: TGitEventHubKind[];
   providers: TGitEventHubProvider[];
+  /** Empty or missing: the default address. */
+  webhook_url?: string;
 };
 
 export type TGitEventHubDisableResult = {
@@ -108,6 +114,8 @@ export type TOcrSaveInput = {
   base_url: string;
   admin_key?: string;
   kinds: TOcrKind[];
+  /** Empty or missing: the default address. */
+  webhook_url?: string;
 };
 
 export type TOcrDisableResult = {

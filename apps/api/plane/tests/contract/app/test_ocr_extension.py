@@ -116,6 +116,81 @@ class TestSave:
             "http://10.43.242.68:8000/api/v1/integrations/ocr/webhook/test-workspace/"
         )
 
+    def test_the_address_given_on_save_is_registered_stored_and_returned(self, admin_client, workspace, fake):
+        address = "http://plane-api.internal:8000/api/v1/integrations/ocr/webhook/test-workspace/"
+
+        response = save(admin_client, workspace, webhook_url=address)
+
+        assert response.status_code == 200, response.json()
+        assert response.json()["webhook_url"] == address
+        assert fake.subscriptions[CONSUMER]["url"] == address
+        assert row_for(workspace).config["webhook_url"] == address
+        assert admin_client.get(ocr_url(workspace)).json()["webhook_url"] == address
+
+    def test_the_default_address_is_returned_when_none_is_given(self, admin_client, workspace, fake):
+        default = "https://plane.example.test/api/v1/integrations/ocr/webhook/test-workspace/"
+
+        response = save(admin_client, workspace)
+
+        assert response.json()["webhook_url"] == default
+        assert "webhook_url" not in row_for(workspace).config
+        assert admin_client.get(ocr_url(workspace)).json()["webhook_url"] == default
+
+    def test_the_default_address_typed_in_the_form_is_not_stored(self, admin_client, workspace, fake):
+        default = "https://plane.example.test/api/v1/integrations/ocr/webhook/test-workspace/"
+
+        response = save(admin_client, workspace, webhook_url=default)
+
+        assert response.status_code == 200 and response.json()["webhook_url"] == default
+        assert "webhook_url" not in row_for(workspace).config
+
+    def test_saving_again_with_a_new_address_registers_it_and_keeps_the_choices(self, admin_client, workspace, fake):
+        save(admin_client, workspace, kinds=["review.started", "chain.finished"])
+        address = "http://plane-api.internal:8000/api/v1/integrations/ocr/webhook/test-workspace/"
+
+        response = save(
+            admin_client, workspace, admin_key=None, kinds=["review.started", "chain.finished"], webhook_url=address
+        )
+
+        assert response.status_code == 200, response.json()
+        assert fake.subscriptions[CONSUMER]["url"] == address
+        assert fake.subscriptions[CONSUMER]["kinds"] == ["review.started", "chain.finished"]
+        config = row_for(workspace).config
+        assert config["webhook_url"] == address and config["kinds"] == ["review.started", "chain.finished"]
+
+    def test_clearing_the_address_goes_back_to_the_default(self, admin_client, workspace, fake):
+        save(admin_client, workspace, webhook_url="http://plane-api.internal:8000/hook/")
+
+        response = save(admin_client, workspace, admin_key=None, webhook_url="")
+
+        assert response.status_code == 200
+        assert fake.subscriptions[CONSUMER]["url"] == (
+            "https://plane.example.test/api/v1/integrations/ocr/webhook/test-workspace/"
+        )
+        assert "webhook_url" not in row_for(workspace).config
+
+    @pytest.mark.parametrize(
+        "address",
+        [
+            "not a url",
+            "ftp://plane.example.test/hook",
+            "http://" + "a" * 1000,
+            "http://[::1",
+            "http://[not-ipv6]/hook",
+            "http://plane-api:abc/hook",
+            "http://plane-api:99999/hook",
+            "http://plane api/hook",
+            "http://user:secret@plane-api/hook",
+            "http://plane-api/hook#part",
+        ],
+    )
+    def test_an_invalid_address_is_refused_before_calling_ocr(self, admin_client, workspace, fake, address):
+        response = save(admin_client, workspace, webhook_url=address)
+
+        assert response.status_code == 400 and response.json() == {"error": "ocr_webhook_url_invalid"}
+        assert fake.calls == []
+        assert not WorkspaceExtension.objects.filter(workspace=workspace).exists()
+
     def test_a_wrong_key_is_refused_as_ocr_key_invalid(self, admin_client, workspace, fake):
         response = save(admin_client, workspace, admin_key="wrong-key")
 
