@@ -170,7 +170,21 @@ class TestSave:
         )
         assert "webhook_url" not in row_for(workspace).config
 
-    @pytest.mark.parametrize("address", ["not a url", "ftp://plane.example.test/hook", "http://" + "a" * 1000])
+    @pytest.mark.parametrize(
+        "address",
+        [
+            "not a url",
+            "ftp://plane.example.test/hook",
+            "http://" + "a" * 1000,
+            "http://[::1",
+            "http://[not-ipv6]/hook",
+            "http://plane-api:abc/hook",
+            "http://plane-api:99999/hook",
+            "http://plane api/hook",
+            "http://user:secret@plane-api/hook",
+            "http://plane-api/hook#part",
+        ],
+    )
     def test_an_invalid_address_is_refused_before_calling_the_hub(self, admin_client, workspace, fake, address):
         response = save(admin_client, workspace, webhook_url=address)
 

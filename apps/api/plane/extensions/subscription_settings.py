@@ -89,9 +89,20 @@ class SubscriptionService:
         value = (value or "").strip()
         if not value:
             return ""
-        parts = urlsplit(value)
-        if len(value) > MAX_WEBHOOK_URL_LENGTH or parts.scheme not in ("http", "https") or not parts.hostname:
-            raise ExtensionError(f"{self.prefix}_webhook_url_invalid", 400)
+        invalid = ExtensionError(f"{self.prefix}_webhook_url_invalid", 400)
+        if len(value) > MAX_WEBHOOK_URL_LENGTH or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value):
+            raise invalid
+        try:
+            parts = urlsplit(value)
+            hostname = parts.hostname
+            parts.port  # noqa: B018 - raises ValueError on a bad port
+        except ValueError:
+            raise invalid
+        if parts.scheme not in ("http", "https") or not hostname:
+            raise invalid
+        # No credentials in the address: it is stored in plain text and shown to workspace members.
+        if parts.username is not None or parts.password is not None or parts.fragment:
+            raise invalid
         return value
 
     @staticmethod
