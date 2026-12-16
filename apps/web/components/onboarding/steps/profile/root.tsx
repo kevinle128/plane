@@ -70,6 +70,7 @@ export const ProfileSetupStep = observer(function ProfileSetupStep({ handleStepC
     control,
     watch,
     setValue,
+    setError,
     formState: { errors, isSubmitting, isValid },
   } = useForm<TProfileSetupFormValues>({
     defaultValues: {
@@ -88,7 +89,8 @@ export const ProfileSetupStep = observer(function ProfileSetupStep({ handleStepC
     await authService.setPassword(token, { password });
   };
 
-  const handleSubmitUserDetail = async (formData: TProfileSetupFormValues) => {
+  // Returns false when the step must not move on.
+  const handleSubmitUserDetail = async (formData: TProfileSetupFormValues): Promise<boolean> => {
     const userDetailsPayload: Partial<IUser> = {
       first_name: formData.first_name,
       last_name: formData.last_name,
@@ -99,13 +101,20 @@ export const ProfileSetupStep = observer(function ProfileSetupStep({ handleStepC
         updateCurrentUser(userDetailsPayload),
         formData.password && handleSetPassword(formData.password),
       ]);
-    } catch {
+    } catch (error) {
+      const nameError = (error as { first_name?: string[] | string } | undefined)?.first_name;
+      const message = Array.isArray(nameError) ? nameError[0] : nameError;
+      if (typeof message === "string" && message) {
+        setError("first_name", { type: "server", message });
+        return false;
+      }
       setToast({
         type: "error",
         title: "Error",
         message: "User details update failed. Please try again!",
       });
     }
+    return true;
   };
 
   const onSubmit = async (formData: TProfileSetupFormValues) => {
@@ -113,7 +122,7 @@ export const ProfileSetupStep = observer(function ProfileSetupStep({ handleStepC
     updateUserProfile({
       has_marketing_email_consent: formData.has_marketing_email_consent,
     });
-    await handleSubmitUserDetail(formData);
+    if (!(await handleSubmitUserDetail(formData))) return;
     handleStepChange(EOnboardingSteps.PROFILE_SETUP);
   };
 

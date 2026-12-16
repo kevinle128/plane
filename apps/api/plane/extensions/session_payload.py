@@ -31,6 +31,7 @@ class SessionUpdate:
     task_key: str
     user_email: Optional[str]
     user_name: str
+    username: str
     vtc_user_id: str
     harness: str
     repo: str
@@ -103,6 +104,7 @@ def parse(payload):
         task_key=_string(session, "task_key", maximum=64, required=False),
         user_email=email,
         user_name=_string(user, "name", maximum=255, required=False),
+        username=_string(user, "username", maximum=255, required=False),
         vtc_user_id=_string(user, "vtc_user_id", maximum=255, required=False),
         harness=_string(session, "harness", maximum=64, required=False),
         repo=_string(session, "repo", maximum=512, required=False),

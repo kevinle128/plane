@@ -60,6 +60,14 @@ def test_optional_fields_default():
 
     assert update.purpose == "implement" and update.repo == "" and update.task_key == ""
     assert update.user_email is None and update.user_name == "" and update.vtc_user_id == ""
+    assert update.username == ""
+
+
+def test_username_is_parsed():
+    body = valid()
+    body["session"]["user"]["username"] = "intern.minh"
+
+    assert parse(body).username == "intern.minh"
 
 
 @pytest.mark.parametrize(
@@ -87,6 +95,8 @@ def test_optional_fields_default():
         lambda b: b["session"].update(turns=1_000_001),
         lambda b: b["session"].update(turns=True),
         lambda b: b["session"].update(turns="3"),
+        lambda b: b["session"]["user"].update(username=5),
+        lambda b: b["session"]["user"].update(username="x" * 256),
     ],
 )
 def test_each_broken_rule_is_refused(mutate):
