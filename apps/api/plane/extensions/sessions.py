@@ -60,7 +60,10 @@ def _locked_session(workspace, issue, session_id):
 
 
 def webhook_user(workspace, update):
-    """The Plane user of the session: by VTC identity, else by workspace member email.
+    """The Plane user of the session: by VTC identity, else by member email, else by name.
+
+    The name is the Agent-Memory username typed as the first name; it counts only when exactly one
+    member has it.
 
     Only an active member of ``workspace`` is returned.
     """
@@ -83,6 +86,15 @@ def webhook_user(workspace, update):
         )
         if member is not None:
             return member.member
+    username = update.username.strip()
+    if username:
+        matches = list(
+            WorkspaceMember.objects.select_related("member").filter(
+                workspace=workspace, is_active=True, member__first_name__iexact=username
+            )[:2]
+        )
+        if len(matches) == 1:
+            return matches[0].member
     return None
 
 

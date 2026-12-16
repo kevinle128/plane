@@ -16,6 +16,16 @@ class UserSerializer(BaseSerializer):
     def validate_first_name(self, value):
         if contains_url(value):
             raise serializers.ValidationError("First name cannot contain a URL.")
+        # Without VTC sign-in the first name is the Agent-Memory username, so it identifies one user.
+        # VTC users are matched by their VTC id, so their real names may repeat.
+        name = value.strip()
+        is_vtc = self.instance is not None and Account.objects.filter(user=self.instance, provider="vtc").exists()
+        if not is_vtc and (self.instance is None or value != self.instance.first_name):
+            taken = User.objects.filter(is_active=True, first_name__iexact=name)
+            if self.instance is not None:
+                taken = taken.exclude(pk=self.instance.pk)
+            if name and taken.exists():
+                raise serializers.ValidationError("This name is already taken.")
         return value
 
     def validate_last_name(self, value):

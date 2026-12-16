@@ -96,6 +96,71 @@ def test_identity_by_workspace_member_email(workspace, issue):
     assert result.session.user_id == member.id
 
 
+def named_member(workspace, name, is_active=True):
+    member = make_workspace_user(workspace, 15, is_active=is_active)
+    User.objects.filter(pk=member.pk).update(first_name=name)
+    return member
+
+
+def by_username(workspace, issue, username, email="nobody@example.test"):
+    return apply(workspace, issue, user={"email": email, "name": "Dev", "username": username})
+
+
+def test_identity_by_name_matches_trimmed_and_case_insensitive(workspace, issue):
+    member = named_member(workspace, "Intern.Minh")
+
+    result = by_username(workspace, issue, "  intern.minh ")
+
+    assert result.session.user_id == member.id
+
+
+def test_identity_by_name_without_a_match_is_empty(workspace, issue):
+    named_member(workspace, "someone.else")
+
+    assert by_username(workspace, issue, "intern.minh").session.user_id is None
+
+
+def test_identity_by_name_with_several_matches_is_empty(workspace, issue):
+    named_member(workspace, "intern.minh")
+    named_member(workspace, "Intern.Minh")
+
+    assert by_username(workspace, issue, "intern.minh").session.user_id is None
+
+
+def test_identity_by_name_ignores_an_inactive_member(workspace, issue):
+    named_member(workspace, "intern.minh", is_active=False)
+
+    assert by_username(workspace, issue, "intern.minh").session.user_id is None
+
+
+def test_identity_by_name_ignores_a_user_outside_the_workspace(workspace, issue):
+    User.objects.create(email="out@example.test", username="out", first_name="intern.minh")
+
+    assert by_username(workspace, issue, "intern.minh").session.user_id is None
+
+
+def test_email_wins_over_name(workspace, issue):
+    by_email = make_workspace_user(workspace, 15)
+    named_member(workspace, "intern.minh")
+
+    result = by_username(workspace, issue, "intern.minh", email=by_email.email)
+
+    assert result.session.user_id == by_email.id
+
+
+def test_vtc_id_wins_over_name(workspace, issue, create_user):
+    Account.objects.create(user=create_user, provider="vtc", provider_account_id="vtc-9", access_token="x")
+    named_member(workspace, "intern.minh")
+
+    result = apply(
+        workspace,
+        issue,
+        user={"email": "n@example.test", "name": "Dev", "vtc_user_id": "vtc-9", "username": "intern.minh"},
+    )
+
+    assert result.session.user_id == create_user.id
+
+
 def test_identity_ignores_a_non_member_email(workspace, issue):
     result = apply(workspace, issue, user={"email": "stranger@example.test", "name": "Stranger"})
 
