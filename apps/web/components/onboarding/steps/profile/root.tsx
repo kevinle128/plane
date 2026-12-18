@@ -153,8 +153,7 @@ export const ProfileSetupStep = observer(function ProfileSetupStep({ handleStepC
 
   // Check for all available fields validation and if password field is available, then checks for password validation (strength + confirmation).
   // Also handles the condition for optional password i.e if password field is optional it only checks for above validation if it's not empty.
-  const isButtonDisabled =
-    !isSubmitting && isValid ? (isPasswordAlreadySetup ? false : isValidPassword ? false : true) : true;
+  const isButtonDisabled = !isSubmitting && isValid ? !(isPasswordAlreadySetup || isValidPassword) : true;
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-10">
@@ -230,7 +229,10 @@ export const ProfileSetupStep = observer(function ProfileSetupStep({ handleStepC
                 required
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
-                autoFocus
+                // oxlint-disable-next-line jsx_a11y/no-autofocus
+                autoFocus={!user?.is_vtc_user}
+                disabled={user?.is_vtc_user}
+                hint={user?.is_vtc_user ? "Name comes from your VTC account" : undefined}
                 placeholder="Enter your full name"
                 autoComplete="on"
                 error={errors.first_name?.message}

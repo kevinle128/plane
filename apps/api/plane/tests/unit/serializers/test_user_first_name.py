@@ -56,7 +56,28 @@ def test_a_url_is_still_refused(other):
     assert errors(other, "https://example.com") == ["First name cannot contain a URL."]
 
 
-def test_a_vtc_user_may_share_a_name(owner, other):
+def test_a_vtc_user_with_a_shared_name_may_send_it_unchanged(owner, other):
+    User.objects.filter(pk=other.pk).update(first_name="intern-minh")
+    other.refresh_from_db()
     Account.objects.create(user=other, provider="vtc", provider_account_id="vtc-other", access_token="")
 
     assert errors(other, "intern-minh") is None
+
+
+LOCKED = "Name comes from your VTC account and cannot be changed."
+
+
+def test_a_vtc_user_cannot_change_the_name(owner):
+    Account.objects.create(user=owner, provider="vtc", provider_account_id="vtc-owner", access_token="")
+
+    assert errors(owner, "someone-new") == [LOCKED]
+
+
+def test_a_vtc_user_may_send_the_unchanged_name(owner):
+    Account.objects.create(user=owner, provider="vtc", provider_account_id="vtc-owner", access_token="")
+
+    assert errors(owner, "intern-minh") is None
+
+
+def test_a_non_vtc_user_may_change_the_name(owner):
+    assert errors(owner, "someone-new") is None

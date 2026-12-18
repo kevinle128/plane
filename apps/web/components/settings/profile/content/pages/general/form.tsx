@@ -272,6 +272,8 @@ export const GeneralProfileSettingsForm = observer(function GeneralProfileSettin
                   required
                   value={value}
                   onChange={onChange}
+                  disabled={user.is_vtc_user}
+                  hint={user.is_vtc_user ? "Name comes from your VTC account" : undefined}
                   ref={ref}
                   error={errors.first_name?.message}
                   placeholder="Enter your first name"
