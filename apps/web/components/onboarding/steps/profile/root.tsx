@@ -92,7 +92,8 @@ export const ProfileSetupStep = observer(function ProfileSetupStep({ handleStepC
   // Returns false when the step must not move on.
   const handleSubmitUserDetail = async (formData: TProfileSetupFormValues): Promise<boolean> => {
     const userDetailsPayload: Partial<IUser> = {
-      first_name: formData.first_name,
+      // The Name of a VTC user is locked, so it is not sent.
+      ...(user?.is_vtc_user ? {} : { first_name: formData.first_name }),
       last_name: formData.last_name,
       avatar_url: formData.avatar_url ?? undefined,
     };
@@ -153,8 +154,7 @@ export const ProfileSetupStep = observer(function ProfileSetupStep({ handleStepC
 
   // Check for all available fields validation and if password field is available, then checks for password validation (strength + confirmation).
   // Also handles the condition for optional password i.e if password field is optional it only checks for above validation if it's not empty.
-  const isButtonDisabled =
-    !isSubmitting && isValid ? (isPasswordAlreadySetup ? false : isValidPassword ? false : true) : true;
+  const isButtonDisabled = !isSubmitting && isValid ? !(isPasswordAlreadySetup || isValidPassword) : true;
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-10">
@@ -211,12 +211,15 @@ export const ProfileSetupStep = observer(function ProfileSetupStep({ handleStepC
             control={control}
             name="first_name"
             rules={{
-              required: "Name is required",
-              validate: validatePersonName,
-              maxLength: {
-                value: 50,
-                message: "Name must be within 50 characters.",
-              },
+              // The locked VTC Name comes from the mail local part and is not edited, so it is not validated.
+              required: user?.is_vtc_user ? false : "Name is required",
+              validate: (value) => (user?.is_vtc_user ? true : validatePersonName(value)),
+              maxLength: user?.is_vtc_user
+                ? undefined
+                : {
+                    value: 50,
+                    message: "Name must be within 50 characters.",
+                  },
             }}
             render={({ field: { value, onChange, ref } }) => (
               <InputField
@@ -230,7 +233,10 @@ export const ProfileSetupStep = observer(function ProfileSetupStep({ handleStepC
                 required
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
-                autoFocus
+                // oxlint-disable-next-line jsx_a11y/no-autofocus
+                autoFocus={!user?.is_vtc_user}
+                disabled={user?.is_vtc_user}
+                hint={user?.is_vtc_user ? "Name comes from your VTC account" : undefined}
                 placeholder="Enter your full name"
                 autoComplete="on"
                 error={errors.first_name?.message}

@@ -12,14 +12,25 @@ from plane.utils.url import contains_url
 from .base import BaseSerializer
 
 
+def is_vtc_user(user) -> bool:
+    """A user who signed in with VTC SSO has a VTC account bound to the Plane user."""
+    return user is not None and Account.objects.filter(user=user, provider="vtc").exists()
+
+
 class UserSerializer(BaseSerializer):
     def validate_first_name(self, value):
+        is_vtc = is_vtc_user(self.instance)
+        # VTC gives the name of a VTC user, so only the unchanged value is accepted.
+        if is_vtc:
+            # The unchanged VTC name may hold dots (e.g. "minh.nguyen"), so skip the URL and uniqueness checks.
+            if value != self.instance.first_name:
+                raise serializers.ValidationError("Name comes from your VTC account and cannot be changed.")
+            return value
         if contains_url(value):
             raise serializers.ValidationError("First name cannot contain a URL.")
         # Without VTC sign-in the first name is the Agent-Memory username, so it identifies one user.
         # VTC users are matched by their VTC id, so their real names may repeat.
         name = value.strip()
-        is_vtc = self.instance is not None and Account.objects.filter(user=self.instance, provider="vtc").exists()
         if not is_vtc and (self.instance is None or value != self.instance.first_name):
             taken = User.objects.filter(is_active=True, first_name__iexact=name)
             if self.instance is not None:
@@ -85,6 +96,11 @@ class UserSerializer(BaseSerializer):
 
 
 class UserMeSerializer(BaseSerializer):
+    is_vtc_user = serializers.SerializerMethodField()
+
+    def get_is_vtc_user(self, obj):
+        return is_vtc_user(obj)
+
     class Meta:
         model = User
         fields = [
@@ -107,6 +123,7 @@ class UserMeSerializer(BaseSerializer):
             "is_email_verified",
             "last_login_medium",
             "last_login_time",
+            "is_vtc_user",
         ]
         read_only_fields = fields
 
