@@ -81,3 +81,11 @@ def test_a_vtc_user_may_send_the_unchanged_name(owner):
 
 def test_a_non_vtc_user_may_change_the_name(owner):
     assert errors(owner, "someone-new") is None
+
+
+def test_a_vtc_user_may_send_an_unchanged_dotted_name(owner):
+    User.objects.filter(pk=owner.pk).update(first_name="minh.nguyen")
+    owner.refresh_from_db()
+    Account.objects.create(user=owner, provider="vtc", provider_account_id="vtc-owner", access_token="")
+
+    assert errors(owner, "minh.nguyen") is None

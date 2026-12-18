@@ -120,7 +120,8 @@ export const GeneralProfileSettingsForm = observer(function GeneralProfileSettin
   const onSubmit = async (formData: TUserProfileForm) => {
     setIsLoading(true);
     const userPayload: Partial<IUser> = {
-      first_name: formData.first_name,
+      // The Name of a VTC user is locked, so it is not sent.
+      ...(user.is_vtc_user ? {} : { first_name: formData.first_name }),
       last_name: formData.last_name,
       avatar_url: formData.avatar_url,
       display_name: formData?.display_name,
@@ -258,8 +259,9 @@ export const GeneralProfileSettingsForm = observer(function GeneralProfileSettin
               control={control}
               name="first_name"
               rules={{
-                required: "Please enter first name",
-                validate: validatePersonName,
+                // The locked VTC Name comes from the mail local part and is not edited, so it is not validated.
+                required: user.is_vtc_user ? false : "Please enter first name",
+                validate: (value) => (user.is_vtc_user ? true : validatePersonName(value)),
               }}
               render={({ field: { value, onChange, ref } }) => (
                 <InputField

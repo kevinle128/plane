@@ -21,8 +21,11 @@ class UserSerializer(BaseSerializer):
     def validate_first_name(self, value):
         is_vtc = is_vtc_user(self.instance)
         # VTC gives the name of a VTC user, so only the unchanged value is accepted.
-        if is_vtc and value != self.instance.first_name:
-            raise serializers.ValidationError("Name comes from your VTC account and cannot be changed.")
+        if is_vtc:
+            # The unchanged VTC name may hold dots (e.g. "minh.nguyen"), so skip the URL and uniqueness checks.
+            if value != self.instance.first_name:
+                raise serializers.ValidationError("Name comes from your VTC account and cannot be changed.")
+            return value
         if contains_url(value):
             raise serializers.ValidationError("First name cannot contain a URL.")
         # Without VTC sign-in the first name is the Agent-Memory username, so it identifies one user.

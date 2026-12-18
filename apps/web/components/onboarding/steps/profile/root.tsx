@@ -92,7 +92,8 @@ export const ProfileSetupStep = observer(function ProfileSetupStep({ handleStepC
   // Returns false when the step must not move on.
   const handleSubmitUserDetail = async (formData: TProfileSetupFormValues): Promise<boolean> => {
     const userDetailsPayload: Partial<IUser> = {
-      first_name: formData.first_name,
+      // The Name of a VTC user is locked, so it is not sent.
+      ...(user?.is_vtc_user ? {} : { first_name: formData.first_name }),
       last_name: formData.last_name,
       avatar_url: formData.avatar_url ?? undefined,
     };
@@ -210,12 +211,15 @@ export const ProfileSetupStep = observer(function ProfileSetupStep({ handleStepC
             control={control}
             name="first_name"
             rules={{
-              required: "Name is required",
-              validate: validatePersonName,
-              maxLength: {
-                value: 50,
-                message: "Name must be within 50 characters.",
-              },
+              // The locked VTC Name comes from the mail local part and is not edited, so it is not validated.
+              required: user?.is_vtc_user ? false : "Name is required",
+              validate: (value) => (user?.is_vtc_user ? true : validatePersonName(value)),
+              maxLength: user?.is_vtc_user
+                ? undefined
+                : {
+                    value: 50,
+                    message: "Name must be within 50 characters.",
+                  },
             }}
             render={({ field: { value, onChange, ref } }) => (
               <InputField
