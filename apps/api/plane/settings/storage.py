@@ -11,7 +11,7 @@ from django.conf import settings
 
 # Third party imports
 import boto3
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 from urllib.parse import quote
 
 # Module imports
@@ -228,13 +228,15 @@ class S3Storage(S3Boto3Storage):
             return False
 
     def delete_files(self, object_names):
-        """Delete an S3 object"""
+        """Delete S3 objects. Returns the names that the store did not delete."""
         try:
-            self.s3_client.delete_objects(
+            response = self.s3_client.delete_objects(
                 Bucket=self.aws_storage_bucket_name,
                 Delete={"Objects": [{"Key": self.object_key(object_name)} for object_name in object_names]},
             )
-            return True
-        except ClientError as e:
+        except (BotoCoreError, ClientError) as e:
             log_exception(e)
-            return False
+            return list(object_names)
+        # The request succeeds even when single keys fail, so only the keys listed as deleted are gone.
+        deleted = {item["Key"] for item in response.get("Deleted", [])}
+        return [object_name for object_name in object_names if self.object_key(object_name) not in deleted]

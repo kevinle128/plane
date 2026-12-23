@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
+# Python imports
+import logging
+
 # Django imports
 from django.utils import timezone
 from django.apps import apps
@@ -12,6 +15,8 @@ from django.db.models.fields.related import OneToOneRel
 
 # Third party imports
 from celery import shared_task
+
+logger = logging.getLogger("plane.worker")
 
 
 @shared_task
@@ -112,6 +117,14 @@ def restore_related_objects(app_label, model_name, instance_pk, using=None):
 
 @shared_task
 def hard_delete():
+    from plane.bgtasks.file_asset_task import purge_lock
+
+    with purge_lock() as acquired:
+        if acquired:
+            hard_delete_expired_rows()
+
+
+def hard_delete_expired_rows():
     from plane.db.models import (
         Workspace,
         Project,
@@ -132,6 +145,16 @@ def hard_delete():
         Estimate,
         EstimatePoint,
     )
+
+    from plane.bgtasks.file_asset_task import purge_expired_file_assets
+    from plane.settings.storage import storage_key_prefix
+
+    # With a key prefix, asset rows are removed only together with their objects. A parent that is
+    # removed here cascades to its asset rows, so nothing goes while an expired object is still stored.
+    purges_assets = bool(storage_key_prefix())
+    if purges_assets and not purge_expired_file_assets():
+        logger.warning("hard_delete skipped: expired file assets are still stored; the next run retries")
+        return
 
     days = settings.HARD_DELETE_AFTER_DAYS
     # check delete workspace
@@ -186,7 +209,7 @@ def hard_delete():
     # Iterate through all models
     for model in all_models:
         # Check if the model has a 'deleted_at' field
-        if hasattr(model, "deleted_at"):
+        if hasattr(model, "deleted_at") and not (purges_assets and model._meta.label == "db.FileAsset"):
             # Get all instances where 'deleted_at' is greater than 30 days ago
             _ = model.all_objects.filter(deleted_at__lt=timezone.now() - timezone.timedelta(days=days)).delete()
 

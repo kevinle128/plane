@@ -15,6 +15,7 @@ from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
+from plane.bgtasks.file_asset_task import restore_asset
 from plane.bgtasks.storage_metadata_task import get_asset_object_metadata
 from plane.db.models import DeployBoard, FileAsset, IssueComment
 from plane.settings.storage import S3Storage
@@ -245,9 +246,8 @@ class AssetRestoreEndpoint(BaseAPIView):
         ).first()
         if asset is None:
             return Response({"error": "The requested asset could not be found."}, status=status.HTTP_404_NOT_FOUND)
-        asset.is_deleted = False
-        asset.deleted_at = None
-        asset.save(update_fields=["is_deleted", "deleted_at"])
+        if not restore_asset(asset):
+            return Response({"error": "The requested asset could not be found."}, status=status.HTTP_404_NOT_FOUND)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

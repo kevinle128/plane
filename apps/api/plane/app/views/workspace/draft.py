@@ -4,6 +4,7 @@
 
 # Python imports
 import json
+from functools import partial
 
 # Django imports
 from django.utils import timezone
@@ -11,6 +12,7 @@ from django.core import serializers
 from django.core.serializers.json import DjangoJSONEncoder
 from django.contrib.postgres.aggregates import ArrayAgg
 from django.contrib.postgres.fields import ArrayField
+from django.db import transaction
 from django.db.models import Q, UUIDField, Value, Subquery, OuterRef
 from django.db.models.functions import Coalesce
 from django.utils.decorators import method_decorator
@@ -282,86 +284,103 @@ class WorkspaceDraftIssueViewSet(BaseViewSet):
         )
 
         if serializer.is_valid():
-            serializer.save()
+            # A draft delete that runs at the same time waits for this row lock, or has already won.
+            # Its cascade task must not see the assets on the draft once they belong to the issue.
+            with transaction.atomic():
+                if not DraftIssue.objects.select_for_update().filter(pk=draft_id).first():
+                    return Response(
+                        {"error": "The required object does not exist."},
+                        status=status.HTTP_404_NOT_FOUND,
+                    )
+                serializer.save()
 
-            issue_activity.delay(
-                type="issue.activity.created",
-                requested_data=json.dumps(self.request.data, cls=DjangoJSONEncoder),
-                actor_id=str(request.user.id),
-                issue_id=str(serializer.data.get("id", None)),
-                project_id=str(draft_issue.project_id),
-                current_instance=None,
-                epoch=int(timezone.now().timestamp()),
-                notification=True,
-                origin=base_host(request=request, is_app=True),
-            )
-
-            if request.data.get("cycle_id", None):
-                created_records = CycleIssue.objects.create(
-                    cycle_id=request.data.get("cycle_id", None),
-                    issue_id=serializer.data.get("id", None),
-                    project_id=draft_issue.project_id,
-                    workspace_id=draft_issue.workspace_id,
-                    created_by_id=draft_issue.created_by_id,
-                    updated_by_id=draft_issue.updated_by_id,
-                )
-                # Capture Issue Activity
-                issue_activity.delay(
-                    type="cycle.activity.created",
-                    requested_data=None,
-                    actor_id=str(self.request.user.id),
-                    issue_id=None,
-                    project_id=str(self.kwargs.get("project_id", None)),
-                    current_instance=json.dumps(
-                        {
-                            "updated_cycle_issues": None,
-                            "created_cycle_issues": serializers.serialize("json", [created_records]),
-                        }
-                    ),
-                    epoch=int(timezone.now().timestamp()),
-                    notification=True,
-                    origin=base_host(request=request, is_app=True),
-                )
-
-            if request.data.get("module_ids", []):
-                # bulk create the module
-                ModuleIssue.objects.bulk_create(
-                    [
-                        ModuleIssue(
-                            module_id=module,
-                            issue_id=serializer.data.get("id", None),
-                            workspace_id=draft_issue.workspace_id,
-                            project_id=draft_issue.project_id,
-                            created_by_id=draft_issue.created_by_id,
-                            updated_by_id=draft_issue.updated_by_id,
-                        )
-                        for module in request.data.get("module_ids", [])
-                    ],
-                    batch_size=10,
-                )
-                # Update the activity
-                _ = [
-                    issue_activity.delay(
-                        type="module.activity.created",
-                        requested_data=json.dumps({"module_id": str(module)}),
+                transaction.on_commit(
+                    partial(
+                        issue_activity.delay,
+                        type="issue.activity.created",
+                        requested_data=json.dumps(self.request.data, cls=DjangoJSONEncoder),
                         actor_id=str(request.user.id),
-                        issue_id=serializer.data.get("id", None),
-                        project_id=draft_issue.project_id,
+                        issue_id=str(serializer.data.get("id", None)),
+                        project_id=str(draft_issue.project_id),
                         current_instance=None,
                         epoch=int(timezone.now().timestamp()),
                         notification=True,
                         origin=base_host(request=request, is_app=True),
                     )
-                    for module in request.data.get("module_ids", [])
-                ]
+                )
 
-            # Update file assets
-            file_assets = FileAsset.objects.filter(draft_issue_id=draft_id)
-            file_assets.update(
-                issue_id=serializer.data.get("id", None),
-                entity_type=FileAsset.EntityTypeContext.ISSUE_DESCRIPTION,
-                draft_issue_id=None,
-            )
+                if request.data.get("cycle_id", None):
+                    created_records = CycleIssue.objects.create(
+                        cycle_id=request.data.get("cycle_id", None),
+                        issue_id=serializer.data.get("id", None),
+                        project_id=draft_issue.project_id,
+                        workspace_id=draft_issue.workspace_id,
+                        created_by_id=draft_issue.created_by_id,
+                        updated_by_id=draft_issue.updated_by_id,
+                    )
+                    # Capture Issue Activity
+                    transaction.on_commit(
+                        partial(
+                            issue_activity.delay,
+                            type="cycle.activity.created",
+                            requested_data=None,
+                            actor_id=str(self.request.user.id),
+                            issue_id=None,
+                            project_id=str(self.kwargs.get("project_id", None)),
+                            current_instance=json.dumps(
+                                {
+                                    "updated_cycle_issues": None,
+                                    "created_cycle_issues": serializers.serialize("json", [created_records]),
+                                }
+                            ),
+                            epoch=int(timezone.now().timestamp()),
+                            notification=True,
+                            origin=base_host(request=request, is_app=True),
+                        )
+                    )
+
+                if request.data.get("module_ids", []):
+                    # bulk create the module
+                    ModuleIssue.objects.bulk_create(
+                        [
+                            ModuleIssue(
+                                module_id=module,
+                                issue_id=serializer.data.get("id", None),
+                                workspace_id=draft_issue.workspace_id,
+                                project_id=draft_issue.project_id,
+                                created_by_id=draft_issue.created_by_id,
+                                updated_by_id=draft_issue.updated_by_id,
+                            )
+                            for module in request.data.get("module_ids", [])
+                        ],
+                        batch_size=10,
+                    )
+                    # Update the activity
+                    _ = [
+                        transaction.on_commit(
+                            partial(
+                                issue_activity.delay,
+                                type="module.activity.created",
+                                requested_data=json.dumps({"module_id": str(module)}),
+                                actor_id=str(request.user.id),
+                                issue_id=serializer.data.get("id", None),
+                                project_id=draft_issue.project_id,
+                                current_instance=None,
+                                epoch=int(timezone.now().timestamp()),
+                                notification=True,
+                                origin=base_host(request=request, is_app=True),
+                            )
+                        )
+                        for module in request.data.get("module_ids", [])
+                    ]
+
+                # Update file assets
+                file_assets = FileAsset.objects.filter(draft_issue_id=draft_id)
+                file_assets.update(
+                    issue_id=serializer.data.get("id", None),
+                    entity_type=FileAsset.EntityTypeContext.ISSUE_DESCRIPTION,
+                    draft_issue_id=None,
+                )
 
             # delete the draft issue
             draft_issue.delete()

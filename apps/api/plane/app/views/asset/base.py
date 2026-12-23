@@ -2,6 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
+# Django imports
+from django.db.models import F
+from django.utils import timezone
+
 # Third party imports
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -13,6 +17,7 @@ from ..base import BaseAPIView, BaseViewSet
 from plane.app.permissions import WorkspaceMemberPermission
 from plane.db.models import FileAsset, Workspace
 from plane.app.serializers import FileAssetSerializer
+from plane.bgtasks.file_asset_task import restore_asset
 from .v2 import can_modify_asset
 
 
@@ -61,7 +66,8 @@ class FileAssetEndpoint(BaseAPIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
         file_asset.is_deleted = True
-        file_asset.save(update_fields=["is_deleted"])
+        file_asset.deleted_at = timezone.now()
+        file_asset.save(update_fields=["is_deleted", "deleted_at"])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -70,14 +76,19 @@ class FileAssetViewSet(BaseViewSet):
 
     def restore(self, request, workspace_id, asset_key):
         asset_key = str(workspace_id) + "/" + asset_key
-        file_asset = FileAsset.objects.get(asset=asset_key)
+        # all_objects: the row to restore is deleted. Of rows that share the key, take the one deleted last.
+        file_asset = (
+            FileAsset.all_objects.filter(asset=asset_key).order_by(F("deleted_at").desc(nulls_last=True)).first()
+        )
+        if file_asset is None:
+            return Response({"error": "The requested asset could not be found."}, status=status.HTTP_404_NOT_FOUND)
         if not can_modify_asset(request.user, file_asset):
             return Response(
                 {"error": "You don't have the required permissions."},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        file_asset.is_deleted = False
-        file_asset.save(update_fields=["is_deleted"])
+        if not restore_asset(file_asset):
+            return Response({"error": "The requested asset could not be found."}, status=status.HTTP_404_NOT_FOUND)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -105,5 +116,6 @@ class UserAssetsEndpoint(BaseAPIView):
     def delete(self, request, asset_key):
         file_asset = FileAsset.objects.get(asset=asset_key, created_by=request.user)
         file_asset.is_deleted = True
-        file_asset.save(update_fields=["is_deleted"])
+        file_asset.deleted_at = timezone.now()
+        file_asset.save(update_fields=["is_deleted", "deleted_at"])
         return Response(status=status.HTTP_204_NO_CONTENT)

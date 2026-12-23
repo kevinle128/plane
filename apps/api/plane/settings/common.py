@@ -526,6 +526,10 @@ WEBHOOK_LOG_RETENTION_DAYS = _retention_days("WEBHOOK_LOG_RETENTION_DAYS", 14)
 # Email notification logs are retained on their own window.
 EMAIL_LOG_RETENTION_DAYS = _retention_days("EMAIL_LOG_RETENTION_DAYS", 7)
 
+# A deleted file keeps its object and can be restored for this long, then both go for good. Not an
+# environment setting: a short value would delete files that users still expect to restore.
+DELETED_ASSET_RETENTION_DAYS = 7
+
 # Instance Changelog URL
 INSTANCE_CHANGELOG_URL = os.environ.get("INSTANCE_CHANGELOG_URL", "")
 

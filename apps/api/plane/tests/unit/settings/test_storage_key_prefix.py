@@ -59,6 +59,7 @@ class RecordingS3:
 
     def delete_objects(self, Bucket, Delete):
         self.keys.extend(item["Key"] for item in Delete["Objects"])
+        return {}
 
     def delete_object(self, Bucket, Key):
         self.keys.append(Key)
