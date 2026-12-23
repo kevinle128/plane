@@ -19,29 +19,46 @@ from plane.utils.exception_logger import log_exception
 from storages.backends.s3boto3 import S3Boto3Storage
 
 
+def storage_key_prefix(env=os.environ):
+    """
+    AWS_S3_KEY_PREFIX with no slash at the start and one at the end, or empty.
+
+    The store is sent this prefix plus the key. The database keeps the key alone, so a
+    deployment can move to another prefix without a data change.
+    """
+    prefix = (env.get("AWS_S3_KEY_PREFIX") or "").strip("/")
+    return f"{prefix}/" if prefix else ""
+
+
 class S3Storage(S3Boto3Storage):
     def url(self, name, parameters=None, expire=None, http_method=None):
         return name
 
     """S3 storage class to generate presigned URLs for S3 objects"""
 
-    def __init__(self, request=None):
+    def __init__(self, request=None, env=os.environ, client_options=None):
+        """
+        env holds the settings of the store, by the names of the environment variables; a second
+        store can be reached by passing another mapping. client_options go to the botocore Config.
+        """
         # Get the AWS credentials and bucket name from the environment
-        self.aws_access_key_id = os.environ.get("AWS_ACCESS_KEY_ID")
+        self.aws_access_key_id = env.get("AWS_ACCESS_KEY_ID")
         # Use the AWS_SECRET_ACCESS_KEY environment variable for the secret key
-        self.aws_secret_access_key = os.environ.get("AWS_SECRET_ACCESS_KEY")
+        self.aws_secret_access_key = env.get("AWS_SECRET_ACCESS_KEY")
         # Use the AWS_S3_BUCKET_NAME environment variable for the bucket name
-        self.aws_storage_bucket_name = os.environ.get("AWS_S3_BUCKET_NAME")
+        self.aws_storage_bucket_name = env.get("AWS_S3_BUCKET_NAME")
         # Use the AWS_REGION environment variable for the region
-        self.aws_region = os.environ.get("AWS_REGION")
+        self.aws_region = env.get("AWS_REGION")
         # Use the AWS_S3_ENDPOINT_URL environment variable for the endpoint URL
-        self.aws_s3_endpoint_url = os.environ.get("AWS_S3_ENDPOINT_URL") or os.environ.get("MINIO_ENDPOINT_URL")
+        self.aws_s3_endpoint_url = env.get("AWS_S3_ENDPOINT_URL") or env.get("MINIO_ENDPOINT_URL")
         # Use the SIGNED_URL_EXPIRATION environment variable for the expiration time (default: 3600 seconds)
-        self.signed_url_expiration = int(os.environ.get("SIGNED_URL_EXPIRATION", "3600"))
+        self.signed_url_expiration = int(env.get("SIGNED_URL_EXPIRATION", "3600"))
+        self.key_prefix = storage_key_prefix(env)
+        client_config = boto3.session.Config(signature_version="s3v4", **(client_options or {}))
 
-        if os.environ.get("USE_MINIO") == "1":
+        if env.get("USE_MINIO") == "1":
             # Determine protocol based on environment variable
-            if os.environ.get("MINIO_ENDPOINT_SSL") == "1":
+            if env.get("MINIO_ENDPOINT_SSL") == "1":
                 endpoint_protocol = "https"
             else:
                 endpoint_protocol = request.scheme if request else "http"
@@ -52,7 +69,7 @@ class S3Storage(S3Boto3Storage):
                 aws_secret_access_key=self.aws_secret_access_key,
                 region_name=self.aws_region,
                 endpoint_url=(f"{endpoint_protocol}://{request.get_host()}" if request else self.aws_s3_endpoint_url),
-                config=boto3.session.Config(signature_version="s3v4"),
+                config=client_config,
             )
         else:
             # Create an S3 client
@@ -62,8 +79,12 @@ class S3Storage(S3Boto3Storage):
                 aws_secret_access_key=self.aws_secret_access_key,
                 region_name=self.aws_region,
                 endpoint_url=self.aws_s3_endpoint_url,
-                config=boto3.session.Config(signature_version="s3v4"),
+                config=client_config,
             )
+
+    def object_key(self, object_name):
+        """The key in the store. Every S3 call takes its keys from here."""
+        return f"{self.key_prefix}{object_name}"
 
     def generate_presigned_post(self, object_name, file_type, file_size, expiration=None):
         """Generate a presigned URL to upload an S3 object"""
@@ -78,18 +99,19 @@ class S3Storage(S3Boto3Storage):
         ]
 
         # Add condition for the object name (key)
+        key = self.object_key(object_name)
         if object_name.startswith("${filename}"):
-            conditions.append(["starts-with", "$key", object_name[: -len("${filename}")]])
+            conditions.append(["starts-with", "$key", key[: -len("${filename}")]])
         else:
-            fields["key"] = object_name
-            conditions.append({"key": object_name})
+            fields["key"] = key
+            conditions.append({"key": key})
 
         # Generate the presigned POST URL
         try:
             # Generate a presigned URL for the S3 object
             response = self.s3_client.generate_presigned_post(
                 Bucket=self.aws_storage_bucket_name,
-                Key=object_name,
+                Key=key,
                 Fields=fields,
                 Conditions=conditions,
                 ExpiresIn=expiration,
@@ -129,7 +151,7 @@ class S3Storage(S3Boto3Storage):
         """
         if expiration is None:
             expiration = self.signed_url_expiration
-        params = {"Bucket": self.aws_storage_bucket_name, "Key": str(object_name)}
+        params = {"Bucket": self.aws_storage_bucket_name, "Key": self.object_key(object_name)}
         content_type = content_type.split(";")[0].strip().lower() if isinstance(content_type, str) else ""
         if disposition == "inline" and content_type in settings.INLINE_SAFE_MIME_TYPES:
             params["ResponseContentType"] = content_type
@@ -153,7 +175,7 @@ class S3Storage(S3Boto3Storage):
     def get_object_metadata(self, object_name):
         """Get the metadata for an S3 object"""
         try:
-            response = self.s3_client.head_object(Bucket=self.aws_storage_bucket_name, Key=object_name)
+            response = self.s3_client.head_object(Bucket=self.aws_storage_bucket_name, Key=self.object_key(object_name))
         except ClientError as e:
             # A missing object (upload never completed) is expected, not an error
             if e.response.get("Error", {}).get("Code") not in ("404", "NoSuchKey"):
@@ -173,8 +195,8 @@ class S3Storage(S3Boto3Storage):
         try:
             response = self.s3_client.copy_object(
                 Bucket=self.aws_storage_bucket_name,
-                CopySource={"Bucket": self.aws_storage_bucket_name, "Key": object_name},
-                Key=new_object_name,
+                CopySource={"Bucket": self.aws_storage_bucket_name, "Key": self.object_key(object_name)},
+                Key=self.object_key(new_object_name),
             )
         except ClientError as e:
             log_exception(e)
@@ -197,7 +219,7 @@ class S3Storage(S3Boto3Storage):
             self.s3_client.upload_fileobj(
                 file_obj,
                 self.aws_storage_bucket_name,
-                object_name,
+                self.object_key(object_name),
                 ExtraArgs=extra_args,
             )
             return True
@@ -210,7 +232,7 @@ class S3Storage(S3Boto3Storage):
         try:
             self.s3_client.delete_objects(
                 Bucket=self.aws_storage_bucket_name,
-                Delete={"Objects": [{"Key": object_name} for object_name in object_names]},
+                Delete={"Objects": [{"Key": self.object_key(object_name)} for object_name in object_names]},
             )
             return True
         except ClientError as e:

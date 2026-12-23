@@ -15,6 +15,11 @@ class Command(BaseCommand):
     help = "Create the default bucket for the instance"
 
     def handle(self, *args, **options):
+        # Only the MinIO of this deployment (USE_MINIO=1) is ours to create. Any other store can be
+        # shared with other services: only look at it, and keep its name out of the logs.
+        own_bucket = os.environ.get("USE_MINIO") == "1"
+        bucket_name = os.environ.get("AWS_S3_BUCKET_NAME")
+        name_in_log = f" '{bucket_name}'" if own_bucket else ""
         # Create a session using the credentials from Django settings
         try:
             s3_client = boto3.client(
@@ -25,18 +30,17 @@ class Command(BaseCommand):
                 region_name=os.environ.get("AWS_REGION"),  # MinIO region
                 config=boto3.session.Config(signature_version="s3v4"),
             )
-            # Get the bucket name from the environment
-            bucket_name = os.environ.get("AWS_S3_BUCKET_NAME")
             self.stdout.write(self.style.NOTICE("Checking bucket..."))
             # Check if the bucket exists
             s3_client.head_bucket(Bucket=bucket_name)
             # If the bucket exists, print a success message
-            self.stdout.write(self.style.SUCCESS(f"Bucket '{bucket_name}' exists."))
+            self.stdout.write(self.style.SUCCESS(f"Bucket{name_in_log} exists."))
             return
         except ClientError as e:
             error_code = int(e.response["Error"]["Code"])
-            bucket_name = os.environ.get("AWS_S3_BUCKET_NAME")
-            if error_code == 404:
+            if error_code == 404 and not own_bucket:
+                self.stdout.write(self.style.ERROR("Bucket does not exist. It is not created when USE_MINIO is not 1."))
+            elif error_code == 404:
                 # Bucket does not exist, create it
                 self.stdout.write(self.style.WARNING(f"Bucket '{bucket_name}' does not exist. Creating bucket..."))
                 try:
@@ -51,11 +55,13 @@ class Command(BaseCommand):
             elif error_code == 403:
                 # Access to the bucket is forbidden
                 self.stdout.write(
-                    self.style.ERROR(f"Access to the bucket '{bucket_name}' is forbidden. Check permissions.")
+                    self.style.ERROR(f"Access to the bucket{name_in_log} is forbidden. Check permissions.")
                 )
             else:
                 # Another ClientError occurred
                 self.stdout.write(self.style.ERROR(f"Failed to check bucket: {e}"))
         except Exception as ex:
-            # Handle any other exception
-            self.stdout.write(self.style.ERROR(f"An error occurred: {ex}"))
+            # Handle any other exception. A connection error quotes the URL, which holds the
+            # endpoint and the bucket name.
+            detail = ex if own_bucket else type(ex).__name__
+            self.stdout.write(self.style.ERROR(f"An error occurred: {detail}"))
