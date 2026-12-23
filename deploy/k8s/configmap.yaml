@@ -47,11 +47,10 @@ data:
   # The Service named rabbitmq would otherwise inject RABBITMQ_PORT=tcp://...
   RABBITMQ_HOST: rabbitmq
   RABBITMQ_PORT: "5672"
-  USE_MINIO: "1"
-  # Presigned upload URLs must use https, as the public address does.
-  MINIO_ENDPOINT_SSL: "1"
-  AWS_S3_ENDPOINT_URL: http://plane-minio:9000
-  AWS_S3_BUCKET_NAME: uploads
+  USE_MINIO: "0"
+  # The bucket is shared with other services, so every Plane object is below this prefix.
+  AWS_S3_KEY_PREFIX: "plane/"
+  # The other storage values come from the Secret plane-storage.
   FILE_SIZE_LIMIT: "209715200"
   API_BASE_URL: http://api:8000
   VTC_SSO_BASE_URL: https://inside.vtcmobile.vn/sso

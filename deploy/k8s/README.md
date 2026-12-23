@@ -8,7 +8,7 @@ Build `kubectl kustomize deploy/k8s` to check it offline.
 | `postgres` (StatefulSet, `postgres:15.7-alpine`) | 5432 | `postgres` | 10 Gi |
 | `valkey` (StatefulSet) | 6379 | `valkey` | 1 Gi |
 | `rabbitmq` (StatefulSet) | 5672 | `rabbitmq` | 1 Gi |
-| `plane-minio` (StatefulSet) | 9000 | `plane-minio` | 20 Gi |
+| `plane-minio` (StatefulSet, kept for the way back; its root login is still the AWS keys of `plane-env`) | 9000 | `plane-minio` | 20 Gi |
 | `api`, `worker`, `beat` (image `plane-api`) | 8000 (api) | `api` | none |
 | `mcp` (image `plane-api`, Plane MCP server, public path `/mcp`) | 8001 | `mcp` | none |
 | `web`, `admin`, `space`, `live` | 3000 | same names | none |
@@ -50,9 +50,26 @@ read all keys with `envFrom`; the data services and `live` read single keys.
 
 Non-secret settings are in `plane-config` (`configmap.yaml`), including `VTC_SSO_BASE_URL` and `VTC_SSO_SERVICE_ID`.
 
+## Secret `plane-storage`
+
+The file storage is a Wasabi bucket that other services share; Plane keeps its objects below `AWS_S3_KEY_PREFIX`.
+The API, worker, beat and migrator read this Secret with `envFrom` after `plane-env`, so its values win over the
+MinIO keys there. Create it by hand from the OMB Vault. Never commit a value.
+
+| Key | OMB Vault ref |
+|---|---|
+| `AWS_ACCESS_KEY_ID` | `WASABI_ACCESS_KEY` |
+| `AWS_SECRET_ACCESS_KEY` | `WASABI_SERCET_ACCESS` (spelled so) |
+| `AWS_S3_BUCKET_NAME` | `WASABI_BUCKET` |
+| `AWS_S3_ENDPOINT_URL` | `https://` followed by `WASABI_ENDPOINT` (the Vault value has no scheme) |
+| `AWS_REGION` | `WASABI_REGION` |
+
+Never run `update_bucket`: it writes at the bucket root and sets a public-read policy on the whole bucket. It
+refuses to run when `USE_MINIO` is not `1`.
+
 ## First time
 
-1. Create the namespace and the Secret `plane-env`.
+1. Create the namespace and the Secrets `plane-env` and `plane-storage`.
 2. Set the two ports (see "Ports") and commit.
 3. Run the workflow once (`workflow_dispatch`), then make the GHCR packages public.
 4. `kubectl apply -f deploy/k8s/argocd-application.yaml` on the management cluster.
