@@ -40,4 +40,8 @@ def _allowed_hosts() -> list[str]:
 ALLOWED_HOSTS = _allowed_hosts()
 ALLOWED_ORIGINS = [PUBLIC_URL] if PUBLIC_URL else []
 
+# Storage inside the cluster. A download link holds the public address, which a pod cannot
+# reach. Empty with other storage than MinIO: the link is then read as it is.
+STORAGE_URL = os.environ.get("AWS_S3_ENDPOINT_URL", "").rstrip("/") if os.environ.get("USE_MINIO") == "1" else ""
+
 REQUEST_TIMEOUT_SECONDS = 15

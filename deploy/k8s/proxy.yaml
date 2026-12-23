@@ -35,9 +35,11 @@ spec:
             - { name: SITE_ADDRESS, value: ":80" }
             # Tailscale serve connects from the CGNAT range 100.64.0.0/10.
             - { name: TRUSTED_PROXIES, value: "private_ranges 100.64.0.0/10" }
-            # Whole request body: the 5 MiB file limit of Plane (plane-config) plus 512 KiB for
-            # the signed form fields and multipart boundaries of presigned bucket uploads.
+            # Whole request body of every path except the bucket: 5.5 MiB.
             - { name: FILE_SIZE_LIMIT, value: "5767168" }
+            # Whole request body of the bucket path: the 200 MiB file limit of Plane (plane-config)
+            # plus 512 KiB for the signed form fields and multipart boundaries of presigned uploads.
+            - { name: BUCKET_SIZE_LIMIT, value: "210239488" }
             - { name: BUCKET_NAME, value: uploads }
           readinessProbe:
             tcpSocket: { port: http }

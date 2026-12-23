@@ -6,6 +6,7 @@
 
 import React from "react";
 // plane imports
+import { MAX_FILE_SIZE } from "@plane/constants";
 import { LiteTextEditorWithRef } from "@plane/editor";
 import type { EditorRefApi, ILiteTextEditorProps, TFileHandler } from "@plane/editor";
 import type { MakeOptional } from "@plane/types";
@@ -13,6 +14,7 @@ import { cn, isCommentEmpty } from "@plane/utils";
 // helpers
 import { getEditorFileHandlers } from "@/helpers/editor.helper";
 // hooks
+import { useInstance } from "@/hooks/store/use-instance";
 import { useParseEditorContent } from "@/hooks/use-parse-editor-content";
 // plane web imports
 import { useEditorFlagging } from "@/hooks/use-editor-flagging";
@@ -62,6 +64,8 @@ export const LiteTextEditor = React.forwardRef(function LiteTextEditor(
   const isEmpty = isCommentEmpty(props.initialValue);
   const editorRef = isMutableRefObject<EditorRefApi>(ref) ? ref.current : null;
   const { liteText: liteTextEditorExtensions } = useEditorFlagging(anchor);
+  // store hooks
+  const { config } = useInstance();
   // parse content
   const { getEditorMetaData } = useParseEditorContent({
     anchor,
@@ -76,6 +80,7 @@ export const LiteTextEditor = React.forwardRef(function LiteTextEditor(
         editable={editable}
         fileHandler={getEditorFileHandlers({
           anchor,
+          maxFileSize: config?.file_size_limit ?? MAX_FILE_SIZE,
           uploadFile: editable ? props.uploadFile : async () => "",
           workspaceId,
         })}

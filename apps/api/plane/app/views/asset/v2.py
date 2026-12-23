@@ -67,6 +67,21 @@ def can_modify_asset(user, asset):
     return role in (ROLE.ADMIN.value, ROLE.MEMBER.value)
 
 
+PROFILE_IMAGE_ENTITY_TYPES = [
+    FileAsset.EntityTypeContext.WORKSPACE_LOGO,
+    FileAsset.EntityTypeContext.PROJECT_COVER,
+    FileAsset.EntityTypeContext.USER_AVATAR,
+    FileAsset.EntityTypeContext.USER_COVER,
+]
+
+
+def upload_size_limit(entity_type):
+    """Avatars, covers and logos stay small; every other upload follows the instance limit."""
+    if entity_type in PROFILE_IMAGE_ENTITY_TYPES:
+        return settings.PROFILE_IMAGE_SIZE_LIMIT
+    return settings.FILE_SIZE_LIMIT
+
+
 class UserAssetsV2Endpoint(BaseAPIView):
     """This endpoint is used to upload user profile images."""
 
@@ -156,7 +171,7 @@ class UserAssetsV2Endpoint(BaseAPIView):
         entity_type = request.data.get("entity_type", False)
 
         # Check if the file size is within the limit
-        size_limit = min(size, settings.FILE_SIZE_LIMIT)
+        size_limit = min(size, settings.PROFILE_IMAGE_SIZE_LIMIT)
 
         #  Check if the entity type is allowed
         if not entity_type or entity_type not in ["USER_AVATAR", "USER_COVER"]:
@@ -384,20 +399,21 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
             "image/jpeg",
             "image/png",
             "image/webp",
+            "image/avif",
             "image/jpg",
             "image/gif",
         ]
         if type not in allowed_types:
             return Response(
                 {
-                    "error": "Invalid file type. Only JPEG, PNG, WebP, JPG and GIF files are allowed.",
+                    "error": "Invalid file type. Only JPEG, PNG, WebP, AVIF, JPG and GIF files are allowed.",
                     "status": False,
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         # Get the size limit
-        size_limit = min(settings.FILE_SIZE_LIMIT, size)
+        size_limit = min(upload_size_limit(entity_type), size)
 
         # Get the workspace
         workspace = Workspace.objects.get(slug=slug)
@@ -633,20 +649,21 @@ class ProjectAssetEndpoint(BaseAPIView):
             "image/jpeg",
             "image/png",
             "image/webp",
+            "image/avif",
             "image/jpg",
             "image/gif",
         ]
         if type not in allowed_types:
             return Response(
                 {
-                    "error": "Invalid file type. Only JPEG, PNG, WebP, JPG and GIF files are allowed.",
+                    "error": "Invalid file type. Only JPEG, PNG, WebP, AVIF, JPG and GIF files are allowed.",
                     "status": False,
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         # Get the size limit
-        size_limit = min(settings.FILE_SIZE_LIMIT, size)
+        size_limit = min(upload_size_limit(entity_type), size)
 
         # Get the workspace
         workspace = Workspace.objects.get(slug=slug)

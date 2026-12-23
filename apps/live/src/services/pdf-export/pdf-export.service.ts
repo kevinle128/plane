@@ -25,11 +25,34 @@ const IMAGE_TIMEOUT_MS = 8000;
 const CONTENT_FETCH_TIMEOUT_MS = 7000;
 const PDF_RENDER_TIMEOUT_MS = 15000;
 const IMAGE_MAX_DIMENSION = 1200;
+const IMAGE_MAX_BYTES = 20 * 1024 * 1024;
 
 type TipTapNode = {
   type: string;
   attrs?: Record<string, unknown>;
   content?: TipTapNode[];
+};
+
+/**
+ * Reads an image body and gives up as soon as it passes IMAGE_MAX_BYTES, whatever
+ * Content-Length says: several images are held in memory at the same time.
+ */
+const readImageBody = async (response: Response): Promise<Buffer> => {
+  const tooLarge = new Error(`Image is larger than ${IMAGE_MAX_BYTES} bytes`);
+  if (Number(response.headers.get("content-length")) > IMAGE_MAX_BYTES) {
+    await response.body?.cancel();
+    throw tooLarge;
+  }
+
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  // Leaving the loop early cancels the stream.
+  for await (const chunk of response.body ?? []) {
+    size += chunk.length;
+    if (size > IMAGE_MAX_BYTES) throw tooLarge;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
 };
 
 /**
@@ -201,8 +224,8 @@ export class PdfExportService extends Effect.Service<PdfExportService>()("PdfExp
               );
             }
 
-            const arrayBuffer = yield* tryAsync(
-              () => response.arrayBuffer(),
+            const imageBuffer = yield* tryAsync(
+              () => readImageBody(response),
               (cause) =>
                 new PdfImageProcessingError({
                   message: "Failed to read image body",
@@ -213,7 +236,7 @@ export class PdfExportService extends Effect.Service<PdfExportService>()("PdfExp
 
             const processedBuffer = yield* tryAsync(
               () =>
-                sharp(Buffer.from(arrayBuffer))
+                sharp(imageBuffer)
                   .rotate()
                   .flatten({ background: { r: 255, g: 255, b: 255 } })
                   .resize(IMAGE_MAX_DIMENSION, IMAGE_MAX_DIMENSION, { fit: "inside", withoutEnlargement: true })

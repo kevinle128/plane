@@ -26,4 +26,5 @@ export { ADDITIONAL_EXTENSIONS } from "@/constants/extensions";
 export * from "@/types";
 
 // additional exports
+export { ImageFullScreenModal } from "@/extensions/custom-image/components/toolbar/full-screen/modal";
 export { TrailingNode } from "@/extensions/trailing-node";

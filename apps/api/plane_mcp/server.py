@@ -9,16 +9,18 @@ with the X-Api-Key of the caller, so Plane applies that user's permissions.
 Run it with: uvicorn plane_mcp.server:app
 """
 
+import base64
 import re
-from typing import Any, Literal, NamedTuple
+from typing import Annotated, Any, Literal, NamedTuple
 from urllib.parse import urlsplit, urlunsplit
 
 import mistune
+import pydantic_core
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.resources import TextResource
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp_types import ToolAnnotations
+from mcp_types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from pydantic import BaseModel
 
 from plane_mcp import auth, config, skills
@@ -29,6 +31,7 @@ from plane_mcp.plane_api import (
     PlaneApi,
     RateLimitError,
     path_segment,
+    read_signed_object,
     uuid_segment,
 )
 
@@ -37,6 +40,12 @@ MAX_PROJECTS_PER_SEARCH = 10
 MAX_RELATED_TASKS = 20
 MAX_SEARCH_LIMIT = 100
 MAX_DESCRIPTION_CHARS = 200
+# The formats that vision models read. The size is 5 MB after base64, which bounds the
+# memory of the server and the size of the answer.
+SHOWN_IMAGE_TYPES = ("image/jpeg", "image/png", "image/gif", "image/webp")
+MAX_SHOWN_IMAGE_BYTES = 3_750_000
+IMAGE_TOO_LARGE_NOTE = "The image is too large to show. Use download_url to get it."
+IMAGE_NOT_LOADED_NOTE = "The image could not be loaded. Use download_url to get it."
 # Project identifiers may hold any character Plane accepts (Unicode included) except
 # "/" and the characters Plane forbids; Plane strips the ends, so spaces (Unicode
 # included, line breaks excluded) are only internal. The sequence number is ASCII digits.
@@ -1132,6 +1141,38 @@ def list_plane_task_attachments(
     return {"attachments": [_attachment(attachment) for attachment in attachments]}
 
 
+def _image_type(data: bytes) -> str | None:
+    """Name the format of an image from its first bytes; a client can edit the type of an attachment."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def _shown_image(attachment: dict[str, Any], url: str) -> tuple[ImageContent | None, str | None]:
+    """Return the image block of an attachment, or the note that says why an image has none."""
+    if attachment.get("type") not in SHOWN_IMAGE_TYPES:
+        return None, None
+    size = attachment.get("size")
+    if isinstance(size, int | float) and size > MAX_SHOWN_IMAGE_BYTES:
+        return None, IMAGE_TOO_LARGE_NOTE
+    try:
+        data = read_signed_object(url, MAX_SHOWN_IMAGE_BYTES)
+    except ToolError:
+        return None, IMAGE_NOT_LOADED_NOTE
+    if data is None:
+        return None, IMAGE_TOO_LARGE_NOTE
+    mime_type = _image_type(data)
+    if mime_type is None:
+        return None, IMAGE_NOT_LOADED_NOTE
+    return ImageContent(type="image", data=base64.b64encode(data).decode(), mime_type=mime_type), None
+
+
 @mcp.tool(annotations=READ_ONLY)
 def get_plane_task_attachment(
     ctx: Context,
@@ -1140,8 +1181,11 @@ def get_plane_task_attachment(
     project_id: str | None = None,
     task_id: str | None = None,
     key: str | None = None,
-) -> dict[str, Any]:
-    """Get an attachment and a download link. The link expires soon, so fetch the file at once."""
+) -> Annotated[CallToolResult, dict[str, Any]]:
+    """Get an attachment and a download link. The link expires soon, so fetch the file at once.
+
+    A JPEG, PNG, GIF or WebP image of up to 3.75 MB also comes as image content.
+    """
     api = _api(ctx)
     target = _target(api, "read attachments", workspace_slug, key=key, project_id=project_id, task_id=task_id)
     attachment_id = uuid_segment(attachment_id)
@@ -1149,11 +1193,17 @@ def get_plane_task_attachment(
     attachment = next((item for item in attachments if item["id"] == attachment_id), None)
     # Plane answers the detail with a redirect to storage; the redirect is not followed, so the key stays here.
     download_url = api.get_location(f"{target.path}/attachments/{attachment_id}/")
-    return {
+    result = {
         **(_attachment(attachment) if attachment else {"id": attachment_id}),
         "download_url": download_url,
         "download_url_note": "This link expires soon. Download the file now.",
     }
+    image, image_note = _shown_image(result, download_url)
+    if image_note:
+        result["image_note"] = image_note
+    # Some clients read only content, so the fields stay there as JSON text.
+    text = TextContent(type="text", text=pydantic_core.to_json(result, fallback=str, indent=2).decode())
+    return CallToolResult(content=[text, image] if image else [text], structured_content=result)
 
 
 @mcp.tool(annotations=WRITE)

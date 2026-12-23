@@ -4,9 +4,23 @@
 
 """The task, comment, cycle, link, attachment and batch tools against a mocked Plane."""
 
+import base64
+import importlib
+import json
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
+
 import pytest
+import requests
+
+from plane_mcp import config
 
 from .rpc import legacy_call
+
+# Taken at import, before the plane_http fixture replaces it.
+SEND_REQUEST = requests.Session.request
 
 PROJECT = "00000000-0000-0000-0000-000000000001"
 OTHER_PROJECT = "00000000-0000-0000-0000-000000000002"
@@ -50,6 +64,89 @@ def call(running_server, valid_keys, http):
         return False, result["structuredContent"]
 
     return run
+
+
+@pytest.fixture
+def call_result(running_server, valid_keys, http):
+    """Like call, but returns the whole tool result, content blocks included."""
+
+    def run(tool_name, **args):
+        return legacy_call(
+            http,
+            running_server.mcp_url,
+            "tools/call",
+            {"name": tool_name, "arguments": {"workspace_slug": "acme", **args}},
+        ).json()["result"]
+
+    return run
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"pixels"
+IMAGE_LIMIT = 3750000
+SIGNED_PATH = "/uploads/ws/a%20b.png?X-Amz-Signature=abc&X-Amz-Expires=3600"
+
+
+@pytest.fixture
+def storage(plane_http, monkeypatch):
+    """A real HTTP server in the place of storage, reached at its internal address.
+
+    Set body, status, stall or cut_off to change the answer; requests lists the path and
+    headers of each read, and sent_all says whether the whole body left the server.
+    """
+    state = SimpleNamespace(body=PNG, status=200, stall=False, cut_off=False, requests=[], sent_all=None)
+    done = threading.Event()
+
+    class Storage(BaseHTTPRequestHandler):
+        def do_GET(self):
+            state.requests.append((self.path, {name.lower(): value for name, value in self.headers.items()}))
+            if state.stall:
+                time.sleep(1)
+            self.send_response(state.status)
+            if state.status == 302:
+                self.send_header("Location", "/elsewhere")
+            self.send_header("Content-Length", str(len(state.body) + (10 if state.cut_off else 0)))
+            self.end_headers()
+            try:
+                self.wfile.write(state.body)
+                state.sent_all = True
+            except OSError:
+                state.sent_all = False
+            done.set()
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Storage)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    state.url = f"http://127.0.0.1:{server.server_port}"
+    state.wait = done.wait
+    monkeypatch.setattr(config, "STORAGE_URL", state.url)
+
+    plane = requests.Session.request
+
+    def request(session, method, url, **kwargs):
+        send = SEND_REQUEST if url.startswith(state.url) else plane
+        return send(session, method, url, **kwargs)
+
+    monkeypatch.setattr(requests.Session, "request", request)
+    yield state
+    server.shutdown()
+    server.server_close()
+
+
+def queue_attachment(queue, attributes, location=f"https://plane.example.com{SIGNED_PATH}"):
+    queue("GET", f"{TASK_PATH}/attachments/", [{"id": ATTACHMENT, "attributes": attributes}])
+    queue("GET", f"{TASK_PATH}/attachments/{ATTACHMENT}/", None, status=302, headers={"Location": location})
+
+
+def get_attachment(call_result):
+    result = call_result("get_plane_task_attachment", project_id=PROJECT, task_id=TASK, attachment_id=ATTACHMENT)
+    assert not result.get("isError"), result
+    return result
+
+
+def images(result):
+    return [block for block in result["content"] if block["type"] == "image"]
 
 
 def writes(calls):
@@ -502,7 +599,7 @@ class TestAttachments:
         ]
         assert "cursor" not in calls[0][2]
 
-    def test_detail_gives_the_storage_url_from_the_redirect(self, plane_http, call):
+    def test_detail_gives_the_storage_url_from_the_redirect(self, plane_http, storage, call):
         queue, calls = plane_http
         queue(
             "GET",
@@ -543,6 +640,163 @@ class TestAttachments:
 
         assert is_error
         assert "The asset is not uploaded." in result
+
+    @pytest.mark.parametrize(
+        "data, mime_type",
+        [
+            (PNG, "image/png"),
+            (b"\xff\xd8\xff\xe0jpeg", "image/jpeg"),
+            (b"GIF89agif", "image/gif"),
+            (b"RIFF\x00\x00\x00\x00WEBPVP8 ", "image/webp"),
+        ],
+    )
+    def test_an_image_comes_with_the_fields_and_an_image_block(self, plane_http, storage, call_result, data, mime_type):
+        queue, _ = plane_http
+        storage.body = data
+        queue_attachment(queue, {"name": "a.png", "size": len(data), "type": "image/png"})
+
+        result = get_attachment(call_result)
+
+        assert images(result) == [{"type": "image", "data": base64.b64encode(data).decode(), "mimeType": mime_type}]
+        fields = result["structuredContent"]
+        assert fields == {
+            "id": ATTACHMENT,
+            "name": "a.png",
+            "size": len(data),
+            "type": "image/png",
+            "created_at": None,
+            "download_url": f"https://plane.example.com{SIGNED_PATH}",
+            "download_url_note": "This link expires soon. Download the file now.",
+        }
+        assert result["content"][0]["type"] == "text"
+        assert json.loads(result["content"][0]["text"]) == fields
+
+    def test_storage_is_read_at_its_internal_address_as_the_public_host_without_the_key(
+        self, plane_http, storage, call_result
+    ):
+        queue, _ = plane_http
+        queue_attachment(queue, {"name": "a.png", "size": len(PNG), "type": "image/png"})
+
+        get_attachment(call_result)
+
+        [(path, headers)] = storage.requests
+        assert path == SIGNED_PATH
+        assert headers["host"] == "plane.example.com"
+        assert "x-api-key" not in headers
+
+    def test_without_an_internal_address_the_link_is_read_as_it_is(self, plane_http, storage, call_result, monkeypatch):
+        queue, _ = plane_http
+        monkeypatch.setattr(config, "STORAGE_URL", "")
+        queue_attachment(queue, {"name": "a.png", "type": "image/png"}, location=f"{storage.url}{SIGNED_PATH}")
+
+        result = get_attachment(call_result)
+
+        assert len(images(result)) == 1
+        assert storage.requests[0][1]["host"] == storage.url.removeprefix("http://")
+
+    def test_a_declared_size_above_the_limit_is_not_read(self, plane_http, storage, call_result):
+        queue, _ = plane_http
+        queue_attachment(queue, {"name": "a.png", "size": IMAGE_LIMIT + 1, "type": "image/png"})
+
+        result = get_attachment(call_result)
+
+        assert not images(result)
+        assert "too large" in result["structuredContent"]["image_note"]
+        assert storage.requests == []
+
+    def test_an_image_of_exactly_the_limit_is_shown(self, plane_http, storage, call_result):
+        queue, _ = plane_http
+        storage.body = PNG.ljust(IMAGE_LIMIT, b"0")
+        queue_attachment(queue, {"name": "a.png", "size": IMAGE_LIMIT, "type": "image/png"})
+
+        result = get_attachment(call_result)
+
+        assert len(images(result)) == 1
+        assert "image_note" not in result["structuredContent"]
+
+    def test_a_body_larger_than_declared_is_dropped_before_it_is_read_whole(self, plane_http, storage, call_result):
+        queue, _ = plane_http
+        storage.body = PNG.ljust(50 * 1024 * 1024, b"0")
+        queue_attachment(queue, {"name": "a.png", "size": 10, "type": "image/png"})
+
+        result = get_attachment(call_result)
+
+        assert not images(result)
+        assert "too large" in result["structuredContent"]["image_note"]
+        assert storage.wait(10)
+        assert storage.sent_all is False
+
+    def test_bytes_that_are_not_an_image_give_no_image_block(self, plane_http, storage, call_result):
+        queue, _ = plane_http
+        storage.body = b"<!doctype html><script></script>"
+        queue_attachment(queue, {"name": "a.png", "size": 10, "type": "image/png"})
+
+        result = get_attachment(call_result)
+
+        assert not images(result)
+        assert "could not be loaded" in result["structuredContent"]["image_note"]
+
+    @pytest.mark.parametrize("file_type", ["application/pdf", "image/svg+xml", ["image/png"], None])
+    def test_other_types_are_not_read(self, plane_http, storage, call_result, file_type):
+        queue, _ = plane_http
+        queue_attachment(queue, {"name": "a", "size": 10, "type": file_type})
+
+        result = get_attachment(call_result)
+
+        assert not images(result)
+        assert "image_note" not in result["structuredContent"]
+        assert result["structuredContent"]["download_url"]
+        assert storage.requests == []
+
+    @pytest.mark.parametrize("failure", ["refused", "redirect", "timeout", "cut_off"])
+    def test_a_failed_read_keeps_the_link_and_says_so(self, plane_http, storage, call_result, monkeypatch, failure):
+        queue, _ = plane_http
+        if failure == "refused":
+            storage.status = 403
+        elif failure == "redirect":
+            storage.status = 302
+        elif failure == "timeout":
+            storage.stall = True
+            monkeypatch.setattr(config, "REQUEST_TIMEOUT_SECONDS", 0.2)
+        else:
+            storage.cut_off = True
+        queue_attachment(queue, {"name": "a.png", "size": 10, "type": "image/png"})
+
+        result = get_attachment(call_result)
+
+        assert not images(result)
+        assert "could not be loaded" in result["structuredContent"]["image_note"]
+        assert result["structuredContent"]["download_url"]
+        assert len(storage.requests) == 1
+
+    @pytest.mark.parametrize("status, message", [(403, "Plane refused"), (404, "Not found")])
+    def test_a_plane_refusal_is_the_tool_error_and_storage_is_not_read(
+        self, plane_http, storage, call_result, status, message
+    ):
+        queue, _ = plane_http
+        queue("GET", f"{TASK_PATH}/attachments/", [])
+        queue("GET", f"{TASK_PATH}/attachments/{ATTACHMENT}/", {}, status=status)
+
+        result = call_result("get_plane_task_attachment", project_id=PROJECT, task_id=TASK, attachment_id=ATTACHMENT)
+
+        assert result["isError"]
+        assert message in result["content"][0]["text"]
+        assert storage.requests == []
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "use_minio, expected", [("1", "http://plane-minio:9000"), ("0", "")], ids=["minio", "other-storage"]
+)
+def test_the_internal_storage_address_is_used_with_minio_only(monkeypatch, use_minio, expected):
+    monkeypatch.setenv("USE_MINIO", use_minio)
+    monkeypatch.setenv("AWS_S3_ENDPOINT_URL", "http://plane-minio:9000/")
+
+    try:
+        assert importlib.reload(config).STORAGE_URL == expected
+    finally:
+        monkeypatch.undo()
+        importlib.reload(config)
 
 
 @pytest.mark.unit

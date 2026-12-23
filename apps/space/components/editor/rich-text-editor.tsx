@@ -6,12 +6,14 @@
 
 import { forwardRef } from "react";
 // plane imports
+import { MAX_FILE_SIZE } from "@plane/constants";
 import { RichTextEditorWithRef } from "@plane/editor";
 import type { EditorRefApi, IRichTextEditorProps, TFileHandler } from "@plane/editor";
 import type { MakeOptional } from "@plane/types";
 // helpers
 import { getEditorFileHandlers } from "@/helpers/editor.helper";
 // hooks
+import { useInstance } from "@/hooks/store/use-instance";
 import { useMember } from "@/hooks/store/use-member";
 import { useParseEditorContent } from "@/hooks/use-parse-editor-content";
 // plane web imports
@@ -48,6 +50,7 @@ export const RichTextEditor = forwardRef(function RichTextEditor(
     ...rest
   } = props;
   // store hooks
+  const { config } = useInstance();
   const { getMemberById } = useMember();
   // parse content
   const { getEditorMetaData } = useParseEditorContent({
@@ -69,6 +72,7 @@ export const RichTextEditor = forwardRef(function RichTextEditor(
       editable={editable}
       fileHandler={getEditorFileHandlers({
         anchor,
+        maxFileSize: config?.file_size_limit ?? MAX_FILE_SIZE,
         uploadFile: editable ? props.uploadFile : async () => "",
         workspaceId,
       })}

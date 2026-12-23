@@ -24,6 +24,8 @@ import { IssueAttachmentDeleteModal } from "@/components/issues/attachment/delet
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useMember } from "@/hooks/store/use-member";
 import { usePlatformOS } from "@/hooks/use-platform-os";
+// local imports
+import { useAttachmentImagePreview } from "./attachment-image-preview";
 // types
 import type { TAttachmentHelpers } from "../issue-detail-widgets/attachments/helper";
 
@@ -54,6 +56,11 @@ export const IssueAttachmentsDetail = observer(function IssueAttachmentsDetail(p
   const fileURL = getFileURL(attachment?.asset_url ?? "");
   // hooks
   const { isMobile } = usePlatformOS();
+  const { isImage, icon, openImage, viewer } = useAttachmentImagePreview({
+    attachment,
+    fileIcon,
+    thumbnailClassName: "size-7",
+  });
 
   if (!attachment) return <></>;
 
@@ -73,8 +80,13 @@ export const IssueAttachmentsDetail = observer(function IssueAttachmentsDetail(p
           target="_blank"
           rel="noopener noreferrer"
           className="flex min-w-0 flex-1 items-center gap-3"
+          onClick={(e) => {
+            if (!isImage) return;
+            e.preventDefault();
+            openImage();
+          }}
         >
-          <div className="grid size-7 shrink-0 place-items-center">{fileIcon}</div>
+          <div className="grid size-7 shrink-0 place-items-center">{icon}</div>
           <div className="flex min-w-0 flex-col">
             <Tooltip label={fileName} layout="stacked" disabled={isMobile}>
               <span className="truncate text-body-xs-medium text-primary">{fileName}</span>
@@ -111,6 +123,7 @@ export const IssueAttachmentsDetail = observer(function IssueAttachmentsDetail(p
           )}
         </div>
       </div>
+      {viewer}
     </>
   );
 });

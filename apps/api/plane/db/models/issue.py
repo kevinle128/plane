@@ -413,7 +413,8 @@ def get_upload_path(instance, filename):
 def file_size(value):
     # File limit check is only for cloud hosted
     if value.size > settings.FILE_SIZE_LIMIT:
-        raise ValidationError("File too large. Size should not exceed 5 MB.")
+        limit = settings.FILE_SIZE_LIMIT / (1024 * 1024)
+        raise ValidationError(f"File too large. Size should not exceed {limit:g} MB.")
 
 
 class IssueAttachment(ProjectBaseModel):

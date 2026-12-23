@@ -74,6 +74,35 @@ def uuid_segment(value: str) -> str:
         raise ToolError(f"'{value}' is not a valid id.") from None
 
 
+def read_signed_object(url: str, limit: int) -> bytes | None:
+    """Return the object behind a signed storage link, or None when it has more than limit bytes.
+
+    This does not use a PlaneApi session, so the key of the caller never reaches
+    storage. With STORAGE_URL set, the same path and query are read there with the
+    public host, which the signature covers. The link is a secret: it is not logged
+    and not part of the error.
+    """
+    headers = {}
+    if config.STORAGE_URL:
+        signed = urlsplit(url)
+        headers["Host"] = signed.netloc
+        url = f"{config.STORAGE_URL}{signed.path}?{signed.query}"
+    body = bytearray()
+    try:
+        with requests.get(
+            url, headers=headers, stream=True, allow_redirects=False, timeout=config.REQUEST_TIMEOUT_SECONDS
+        ) as response:
+            if response.status_code != 200:
+                raise ToolError(UNAVAILABLE_MESSAGE)
+            for chunk in response.iter_content(64 * 1024):
+                body += chunk
+                if len(body) > limit:
+                    return None
+    except requests.RequestException:
+        raise ToolError(UNAVAILABLE_MESSAGE) from None
+    return bytes(body)
+
+
 class PlaneApi:
     def __init__(self, api_key: str, action: str | None = None, project: str | None = None):
         # The action and project only word the error when Plane answers 403.
