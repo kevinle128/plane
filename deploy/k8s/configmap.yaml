@@ -52,7 +52,7 @@ data:
   MINIO_ENDPOINT_SSL: "1"
   AWS_S3_ENDPOINT_URL: http://plane-minio:9000
   AWS_S3_BUCKET_NAME: uploads
-  FILE_SIZE_LIMIT: "5242880"
+  FILE_SIZE_LIMIT: "209715200"
   API_BASE_URL: http://api:8000
   VTC_SSO_BASE_URL: https://inside.vtcmobile.vn/sso
   VTC_SSO_SERVICE_ID: "566618"

@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { getAssetIdFromUrl } from "./helper";
+import { getAssetIdFromUrl, getFileMetaDataForUpload } from "./helper";
 
 describe("getAssetIdFromUrl", () => {
   it.each([
@@ -17,5 +17,20 @@ describe("getAssetIdFromUrl", () => {
     ["asset-uuid", "asset-uuid"],
   ])("extracts asset id from %j", (input, expected) => {
     expect(getAssetIdFromUrl(input)).toBe(expected);
+  });
+});
+
+// An ISO media file starts with an "ftyp" box whose brand names the format.
+const isoMediaFile = (name: string, brand: string) => {
+  const box = `\0\0\0\x18ftyp${brand}\0\0\0\0mif1${brand}`;
+  return new File([Uint8Array.from(box, (char) => char.charCodeAt(0))], name, { type: "" });
+};
+
+describe("getFileMetaDataForUpload", () => {
+  it.each([
+    ["photo.heic", "heic", "image/heic"],
+    ["photo.avif", "avif", "image/avif"],
+  ])("detects the type of %s from its content when the browser gives none", async (name, brand, type) => {
+    await expect(getFileMetaDataForUpload(isoMediaFile(name, brand))).resolves.toMatchObject({ name, type });
   });
 });

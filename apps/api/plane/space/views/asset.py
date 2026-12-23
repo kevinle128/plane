@@ -133,13 +133,14 @@ class EntityAssetEndpoint(BaseAPIView):
             "image/jpeg",
             "image/png",
             "image/webp",
+            "image/avif",
             "image/jpg",
             "image/gif",
         ]
         if type not in allowed_types:
             return Response(
                 {
-                    "error": "Invalid file type. Only JPEG, PNG, WebP, JPG and GIF files are allowed.",
+                    "error": "Invalid file type. Only JPEG, PNG, WebP, AVIF, JPG and GIF files are allowed.",
                     "status": False,
                 },
                 status=status.HTTP_400_BAD_REQUEST,

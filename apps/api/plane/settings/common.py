@@ -411,6 +411,8 @@ CELERY_IMPORTS = (
 )
 
 FILE_SIZE_LIMIT = int(os.environ.get("FILE_SIZE_LIMIT", 5242880))
+# Avatars, covers and logos stay at 5 MiB when the instance allows larger files.
+PROFILE_IMAGE_SIZE_LIMIT = min(5242880, FILE_SIZE_LIMIT)
 
 # Unsplash Access key
 UNSPLASH_ACCESS_KEY = os.environ.get("UNSPLASH_ACCESS_KEY")
@@ -424,7 +426,8 @@ ANALYTICS_BASE_API = os.environ.get("ANALYTICS_BASE_API", False)
 # Skip environment variable configuration
 SKIP_ENV_VAR = os.environ.get("SKIP_ENV_VAR", "1") == "1"
 
-DATA_UPLOAD_MAX_MEMORY_SIZE = int(os.environ.get("FILE_SIZE_LIMIT", 5242880))
+# Files go from the browser to storage, not through Django, so request bodies stay small.
+DATA_UPLOAD_MAX_MEMORY_SIZE = 5242880
 
 
 def _cookies_secure(web_url, cors_allowed_origins, app_base_url=None):
@@ -535,6 +538,11 @@ ATTACHMENT_MIME_TYPES = [
     "image/webp",
     "image/tiff",
     "image/bmp",
+    "image/avif",
+    "image/heic",
+    "image/heif",
+    "image/heic-sequence",
+    "image/heif-sequence",
     # Documents
     "application/pdf",
     "application/msword",
@@ -618,7 +626,9 @@ ATTACHMENT_MIME_TYPES = [
 
 # The only MIME types ever served inline (S3Storage.generate_presigned_url pins the
 # type on the response). Everything else, including SVG and HTML, downloads.
-INLINE_SAFE_MIME_TYPES: frozenset[str] = frozenset(["image/jpeg", "image/jpg", "image/png", "image/gif", "image/webp"])
+INLINE_SAFE_MIME_TYPES: frozenset[str] = frozenset(
+    ["image/jpeg", "image/jpg", "image/png", "image/gif", "image/webp", "image/avif"]
+)
 
 # Seed directory path
 SEED_DIR = os.path.join(BASE_DIR, "seeds")

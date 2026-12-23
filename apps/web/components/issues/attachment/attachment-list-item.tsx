@@ -4,6 +4,7 @@
  * See the LICENSE file for details.
  */
 
+import { useRef } from "react";
 import { observer } from "mobx-react";
 
 import { useTranslation } from "@plane/i18n";
@@ -25,6 +26,8 @@ import { getFileIcon } from "@/components/icons";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useMember } from "@/hooks/store/use-member";
 import { usePlatformOS } from "@/hooks/use-platform-os";
+// local imports
+import { useAttachmentImagePreview } from "./attachment-image-preview";
 
 type TIssueAttachmentsListItem = {
   attachmentId: string;
@@ -50,22 +53,31 @@ export const IssueAttachmentsListItem = observer(function IssueAttachmentsListIt
   const fileURL = getFileURL(attachment?.asset_url ?? "");
   // hooks
   const { isMobile } = usePlatformOS();
+  const rowRef = useRef<HTMLButtonElement>(null);
+  const { isImage, icon, openImage, viewer } = useAttachmentImagePreview({
+    attachment,
+    fileIcon,
+    thumbnailClassName: "size-6",
+    openerRef: rowRef,
+  });
 
   if (!attachment) return <></>;
 
   return (
     <>
       <button
+        ref={rowRef}
         type="button"
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();
-          window.open(fileURL, "_blank");
+          if (isImage) openImage();
+          else window.open(fileURL, "_blank");
         }}
       >
         <div className="group flex h-11 items-center justify-between gap-3 pr-2 pl-3 hover:bg-surface-2">
           <div className="flex items-center gap-3 truncate text-body-xs-regular">
-            <div className="flex items-center gap-3">{fileIcon}</div>
+            <div className="flex items-center gap-3">{icon}</div>
             <Tooltip label={`${fileName}.${fileExtension}`} layout="stacked" disabled={isMobile}>
               <p className="truncate font-medium text-secondary">{`${fileName}.${fileExtension}`}</p>
             </Tooltip>
@@ -129,6 +141,7 @@ export const IssueAttachmentsListItem = observer(function IssueAttachmentsListIt
           </div>
         </div>
       </button>
+      {viewer}
     </>
   );
 });

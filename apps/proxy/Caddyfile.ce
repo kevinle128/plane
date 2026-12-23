@@ -1,5 +1,12 @@
 (plane_proxy) {
-	request_body {
+	# Presigned uploads post files to the bucket path, which has its own limit.
+	@bucket path /{$BUCKET_NAME} /{$BUCKET_NAME}/*
+	request_body @bucket {
+		max_size {$BUCKET_SIZE_LIMIT:5242880}
+	}
+
+	@not_bucket not path /{$BUCKET_NAME} /{$BUCKET_NAME}/*
+	request_body @not_bucket {
 		max_size {$FILE_SIZE_LIMIT}
 	}
 
