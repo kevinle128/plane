@@ -26,6 +26,7 @@ spec:
           envFrom:
             - configMapRef: { name: plane-config }
             - secretRef: { name: plane-env }
+            - secretRef: { name: plane-storage }
           resources:
             requests:
               cpu: 50m
