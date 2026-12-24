@@ -21,6 +21,7 @@ from django.db.models import Prefetch, Q
 # Module imports
 from plane.app.permissions import ROLE
 from plane.db.models import ExporterHistory, Issue, IssueComment, IssueRelation, IssueSubscriber
+from plane.settings.storage import storage_key_prefix
 from plane.utils.exception_logger import log_exception
 from plane.utils.porters.exporter import DataExporter
 from plane.utils.porters.serializers.issue import IssueExportSerializer
@@ -45,6 +46,7 @@ def upload_to_s3(zip_file: io.BytesIO, workspace_id: UUID, token_id: str, slug: 
     Upload a ZIP file to S3 and generate a presigned URL.
     """
     file_name = f"{workspace_id}/export-{slug}-{token_id[:6]}-{str(timezone.now().date())}.zip"
+    store_key = f"{storage_key_prefix()}{file_name}"
     expires_in = 7 * 24 * 60 * 60
 
     if settings.USE_MINIO:
@@ -58,7 +60,7 @@ def upload_to_s3(zip_file: io.BytesIO, workspace_id: UUID, token_id: str, slug: 
         upload_s3.upload_fileobj(
             zip_file,
             settings.AWS_STORAGE_BUCKET_NAME,
-            file_name,
+            store_key,
             ExtraArgs={"ACL": "public-read", "ContentType": "application/zip"},
         )
 
@@ -75,7 +77,7 @@ def upload_to_s3(zip_file: io.BytesIO, workspace_id: UUID, token_id: str, slug: 
 
         presigned_url = presign_s3.generate_presigned_url(
             "get_object",
-            Params={"Bucket": settings.AWS_STORAGE_BUCKET_NAME, "Key": file_name},
+            Params={"Bucket": settings.AWS_STORAGE_BUCKET_NAME, "Key": store_key},
             ExpiresIn=expires_in,
         )
     else:
@@ -101,14 +103,14 @@ def upload_to_s3(zip_file: io.BytesIO, workspace_id: UUID, token_id: str, slug: 
         s3.upload_fileobj(
             zip_file,
             settings.AWS_STORAGE_BUCKET_NAME,
-            file_name,
+            store_key,
             ExtraArgs={"ContentType": "application/zip"},
         )
 
         # Generate presigned url for the uploaded file
         presigned_url = s3.generate_presigned_url(
             "get_object",
-            Params={"Bucket": settings.AWS_STORAGE_BUCKET_NAME, "Key": file_name},
+            Params={"Bucket": settings.AWS_STORAGE_BUCKET_NAME, "Key": store_key},
             ExpiresIn=expires_in,
         )
 

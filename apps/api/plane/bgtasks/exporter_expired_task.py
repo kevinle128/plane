@@ -17,6 +17,7 @@ from botocore.client import Config
 
 # Module imports
 from plane.db.models import ExporterHistory
+from plane.settings.storage import storage_key_prefix
 
 
 @shared_task
@@ -37,17 +38,17 @@ def delete_old_s3_link():
         s3 = boto3.client(
             "s3",
             region_name=settings.AWS_REGION,
+            # None means the AWS endpoint of the region.
+            endpoint_url=settings.AWS_S3_ENDPOINT_URL or None,
             aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
             aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
             config=Config(signature_version="s3v4"),
         )
 
+    key_prefix = storage_key_prefix()
     for file_name, exporter_id in expired_exporter_history:
         # Delete object from S3
         if file_name:
-            if settings.USE_MINIO:
-                s3.delete_object(Bucket=settings.AWS_STORAGE_BUCKET_NAME, Key=file_name)
-            else:
-                s3.delete_object(Bucket=settings.AWS_STORAGE_BUCKET_NAME, Key=file_name)
+            s3.delete_object(Bucket=settings.AWS_STORAGE_BUCKET_NAME, Key=f"{key_prefix}{file_name}")
 
         ExporterHistory.objects.filter(id=exporter_id).update(url=None)

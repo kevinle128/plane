@@ -9,7 +9,7 @@ from botocore.exceptions import ClientError
 import json
 
 # Django imports
-from django.core.management import BaseCommand
+from django.core.management import BaseCommand, CommandError
 
 
 class Command(BaseCommand):
@@ -132,6 +132,10 @@ class Command(BaseCommand):
         return
 
     def handle(self, *args, **options):
+        # This command writes at the bucket root and sets a public-read policy on the whole bucket.
+        if os.environ.get("USE_MINIO") != "1":
+            raise CommandError("update_bucket runs only when USE_MINIO=1. It never changes a shared bucket.")
+
         # Create a session using the credentials from Django settings
 
         # Check if the bucket exists
