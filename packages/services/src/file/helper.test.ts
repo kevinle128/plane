@@ -33,4 +33,28 @@ describe("getFileMetaDataForUpload", () => {
   ])("detects the type of %s from its content when the browser gives none", async (name, brand, type) => {
     await expect(getFileMetaDataForUpload(isoMediaFile(name, brand))).resolves.toMatchObject({ name, type });
   });
+
+  it.each([
+    ["notes.txt", "Xin chào", "text/plain"],
+    ["README.md", "# Title", ""],
+    ["values.yaml", "a: 1", "application/x-yaml"],
+    ["long.log", "a" + "ế".repeat(3000), ""],
+  ])("names %s plain text when it has no signature", async (name, content, browserType) => {
+    const file = new File([content], name, { type: browserType });
+    await expect(getFileMetaDataForUpload(file)).resolves.toMatchObject({ name, type: "text/plain" });
+  });
+
+  it.each([
+    ["binary data", [0x01, 0x00, 0x02, 0x03]],
+    ["bytes that are not UTF-8", [0x61, 0xff, 0xfe, 0x62]],
+    ["an empty file", []],
+  ])("gives no type for %s", async (_case, bytes) => {
+    const file = new File([Uint8Array.from(bytes)], "data.bin", { type: "" });
+    await expect(getFileMetaDataForUpload(file)).resolves.toMatchObject({ type: "" });
+  });
+
+  it("accepts a .txt file in an older encoding", async () => {
+    const file = new File([Uint8Array.from([0x43, 0xe0, 0xec, 0x20, 0xf0])], "ghi-chu.txt", { type: "text/plain" });
+    await expect(getFileMetaDataForUpload(file)).resolves.toMatchObject({ type: "text/plain" });
+  });
 });
