@@ -46,19 +46,19 @@ replacements:
 images:
   - name: ghcr.io/kevinle128/plane-api
     newName: "ghcr.io/kevinle128/plane-api"
-    newTag: "62ae14e"
+    newTag: "7754b18"
   - name: ghcr.io/kevinle128/plane-web
     newName: "ghcr.io/kevinle128/plane-web"
-    newTag: "62ae14e"
+    newTag: "7754b18"
   - name: ghcr.io/kevinle128/plane-admin
     newName: "ghcr.io/kevinle128/plane-admin"
-    newTag: "62ae14e"
+    newTag: "7754b18"
   - name: ghcr.io/kevinle128/plane-space
     newName: "ghcr.io/kevinle128/plane-space"
-    newTag: "62ae14e"
+    newTag: "7754b18"
   - name: ghcr.io/kevinle128/plane-live
     newName: "ghcr.io/kevinle128/plane-live"
-    newTag: "62ae14e"
+    newTag: "7754b18"
   - name: ghcr.io/kevinle128/plane-proxy
     newName: "ghcr.io/kevinle128/plane-proxy"
-    newTag: "62ae14e"
+    newTag: "7754b18"
