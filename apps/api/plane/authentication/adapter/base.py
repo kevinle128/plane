@@ -255,8 +255,6 @@ class Adapter:
         try:
             if user.avatar_asset:
                 asset = FileAsset.objects.get(pk=user.avatar_asset_id, user_id=user.id)
-                storage = S3Storage(request=self.request)
-                storage.delete_files(object_names=[asset.asset.name])
 
                 # Delete the user avatar
                 asset.delete()

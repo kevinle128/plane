@@ -106,6 +106,10 @@ app.conf.beat_schedule = {
         "task": "plane.bgtasks.cleanup_task.delete_expired_device_authorizations",
         "schedule": crontab(hour=4, minute=0),  # UTC 04:00
     },
+    "check-every-day-to-delete-expired-file-assets": {
+        "task": "plane.bgtasks.file_asset_task.delete_expired_file_assets",
+        "schedule": crontab(hour=4, minute=15),  # UTC 04:15
+    },
 }
 
 
