@@ -8,7 +8,6 @@ Build `kubectl kustomize deploy/k8s` to check it offline.
 | `postgres` (StatefulSet, `postgres:15.7-alpine`) | 5432 | `postgres` | 10 Gi |
 | `valkey` (StatefulSet) | 6379 | `valkey` | 1 Gi |
 | `rabbitmq` (StatefulSet) | 5672 | `rabbitmq` | 1 Gi |
-| `plane-minio` (StatefulSet, stopped with `replicas: 0`; its volume is kept for the way back; its root login is still the AWS keys of `plane-env`) | 9000 | `plane-minio` | 20 Gi |
 | `api`, `worker`, `beat` (image `plane-api`) | 8000 (api) | `api` | none |
 | `mcp` (image `plane-api`, Plane MCP server, public path `/mcp`) | 8001 | `mcp` | none |
 | `web`, `admin`, `space`, `live` | 3000 | same names | none |
@@ -44,7 +43,7 @@ read all keys with `envFrom`; the data services and `live` read single keys.
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | read by Postgres, the API and the backup job |
 | `DATABASE_URL` | `postgresql://<user>:<password>@postgres:5432/<db>` |
 | `RABBITMQ_USER`, `RABBITMQ_PASSWORD`, `RABBITMQ_VHOST` | read by RabbitMQ and the API |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | also the MinIO root login |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | keys of the removed MinIO, not used: `plane-storage` wins |
 | `LIVE_SERVER_SECRET_KEY` | same value for the API and `live` |
 | `VTC_SSO_PRIVATE_KEY` | VTC SSO service key from the OMB Vault |
 
@@ -54,7 +53,7 @@ Non-secret settings are in `plane-config` (`configmap.yaml`), including `VTC_SSO
 
 The file storage is a Wasabi bucket that other services share; Plane keeps its objects below `AWS_S3_KEY_PREFIX`.
 The API, worker, beat and migrator read this Secret with `envFrom` after `plane-env`, so its values win over the
-MinIO keys there. Create it by hand from the OMB Vault. Never commit a value.
+old MinIO keys there. Create it by hand from the OMB Vault. Never commit a value.
 
 | Key | OMB Vault ref |
 |---|---|
@@ -81,18 +80,5 @@ Set `newTag` in `kustomization.yaml` back to an earlier short commit and push to
 the commit does not start a build). Restore data from `/backups/plane-*.dump` on `plane-backups` with `pg_restore`.
 Migrations are not reverted by a tag change.
 
-Never go back to a tag older than 7754b18 while USE_MINIO is 0: such an image ignores AWS_S3_KEY_PREFIX and writes
-at the root of the shared bucket.
-
-### Back to MinIO
-
-1. Set `replicas: 1` in `minio.yaml`, push, and wait until `plane-minio` is Ready.
-2. Revert the switch commit `c6234240a`: `USE_MINIO` is `1` again, the MinIO endpoint and bucket are back in
-   `plane-config`, and `envFrom` of `plane-storage` is removed. The revert conflicts in this README; keep this file
-   as it is. After the sync, restart `mcp`.
-3. Copy the files written to Wasabi since the switch back to MinIO, with
-   `python manage.py copy_storage_objects --rows all --allow-empty-dest-prefix` in reverse: the source is the values
-   of `plane-storage` with `AWS_S3_KEY_PREFIX=plane/` and `USE_MINIO=0`; `DEST_*` is MinIO with an empty
-   `DEST_AWS_S3_KEY_PREFIX`. Run it twice, the second time 65 minutes after the first: upload links signed before
-   the revert stay valid for one hour.
-4. Run the same command with `--verify-serving` added.
+Never go back to a tag older than 7754b18: such an image ignores AWS_S3_KEY_PREFIX and writes at the root of the
+shared bucket. MinIO and its data are gone since 2026-12-24, so there is no other storage to go back to.
