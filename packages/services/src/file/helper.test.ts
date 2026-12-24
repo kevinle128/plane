@@ -47,6 +47,7 @@ describe("getFileMetaDataForUpload", () => {
   it.each([
     ["binary data", [0x01, 0x00, 0x02, 0x03]],
     ["bytes that are not UTF-8", [0x61, 0xff, 0xfe, 0x62]],
+    ["text that ends in a broken character", [0x61, 0x62, 0x63, 0xe2]],
     ["an empty file", []],
   ])("gives no type for %s", async (_case, bytes) => {
     const file = new File([Uint8Array.from(bytes)], "data.bin", { type: "" });

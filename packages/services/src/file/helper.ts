@@ -92,8 +92,9 @@ const detectPlainText = async (file: File): Promise<string> => {
   if (file.size > 0 && file.type === "text/plain") return "text/plain";
   const chunk = await file.slice(0, 4096).arrayBuffer();
   try {
-    // stream: the slice can end in the middle of a character
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(chunk, { stream: true });
+    // stream only when the slice cuts the file: then it can end in the middle of a character.
+    // A whole file must decode completely, so a broken last character makes it not text.
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(chunk, { stream: file.size > chunk.byteLength });
     return text && !text.includes("\0") ? "text/plain" : "";
   } catch (_error) {
     return "";
