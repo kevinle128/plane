@@ -82,6 +82,26 @@ const detectMimeTypeFromSignature = async (file: File): Promise<string> => {
 };
 
 /**
+ * @description Text has no signature. Name it text/plain whatever the browser says: browsers
+ * give no type or an unusual one for many text files (.md, .log, .yaml), and Plane refuses those.
+ * @param {File} file
+ * @returns {Promise<string>} "text/plain", or empty string when the file is not text
+ */
+const detectPlainText = async (file: File): Promise<string> => {
+  // A .txt file in an older encoding, such as Windows-1258, is not valid UTF-8
+  if (file.size > 0 && file.type === "text/plain") return "text/plain";
+  const chunk = await file.slice(0, 4096).arrayBuffer();
+  try {
+    // stream only when the slice cuts the file: then it can end in the middle of a character.
+    // A whole file must decode completely, so a broken last character makes it not text.
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(chunk, { stream: file.size > chunk.byteLength });
+    return text && !text.includes("\0") ? "text/plain" : "";
+  } catch (_error) {
+    return "";
+  }
+};
+
+/**
  * @description Validate and detect the MIME type of a file using signature detection
  * Also performs basic security checks on filename
  * @param {File} file
@@ -103,8 +123,7 @@ const validateAndDetectFileType = async (file: File): Promise<string> => {
     console.warn("Error detecting file type from signature:", _error);
   }
 
-  // fallback for unknown files
-  return "";
+  return detectPlainText(file);
 };
 
 /**
