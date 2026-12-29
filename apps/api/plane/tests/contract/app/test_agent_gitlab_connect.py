@@ -9,7 +9,8 @@ import pytest
 from rest_framework import status
 
 from plane.agent.git_providers.base import ProviderError
-from plane.db.models import AgentGitAccount, AgentGitConnection, ProjectRepositoryBinding
+from plane.agent.services.git_connection import binding_availability
+from plane.db.models import AgentGitAccount, AgentGitConnection, AgentGitRepository, ProjectRepositoryBinding
 from plane.license.utils.encryption import decrypt_data
 from plane.tests.agent_git_fakes import json_response, text_response
 from plane.tests.agent_git_fixtures import (
@@ -17,6 +18,7 @@ from plane.tests.agent_git_fixtures import (
     GITLAB_BASE_URL,
     GITLAB_TOKEN,
     add_gitlab_connect_routes,
+    add_gitlab_group_routes,
     gitlab_connect_payload,
     gitlab_connection_url,
     gitlab_fixture,
@@ -511,75 +513,341 @@ class TestGitlabCaBundle:
         assert fake_http.calls == []
 
 
+def connected(session_client, workspace, fake_http):
+    add_gitlab_connect_routes(fake_http)
+    response = connect(session_client, workspace.slug)
+    assert response.status_code == status.HTTP_201_CREATED, response.data
+    fake_http.calls.clear()
+    return AgentGitConnection.objects.get(workspace=workspace, provider="gitlab")
+
+
+def old_group(connection, external_id, login, state="attached"):
+    """An earlier group of the connection, as "Add group" or "Remove" leaves it."""
+    return AgentGitAccount.objects.create(
+        connection=connection,
+        workspace_id=connection.workspace_id,
+        provider="gitlab",
+        external_id=str(external_id),
+        login=login,
+        account_type="Group",
+        state=state,
+    )
+
+
+def bound(session_client, workspace, account, external_id, identifier):
+    repository = AgentGitRepository.objects.create(
+        account=account,
+        workspace=workspace,
+        provider="gitlab",
+        external_id=str(external_id),
+        full_name=f"{account.login}/api",
+        owner_login=account.login,
+        default_branch="main",
+        clone_url=f"https://git.example.com/{account.login}/api.git",
+    )
+    created = session_client.post(
+        projects_url(workspace.slug),
+        project_payload(identifier, identifier, {**repository_ref(repository)}),
+        format="json",
+    )
+    assert created.status_code == status.HTTP_201_CREATED, created.data
+    return ProjectRepositoryBinding.objects.get(project_id=created.data["id"])
+
+
+def group_states(connection):
+    return dict(AgentGitAccount.objects.filter(connection=connection).values_list("login", "state"))
+
+
+def snapshot(connection):
+    return (
+        AgentGitConnection.objects.filter(pk=connection.pk).values().get(),
+        list(AgentGitAccount.objects.filter(connection=connection).order_by("external_id").values()),
+    )
+
+
+UNAVAILABLE = {"available": False, "reason": "repository_unavailable"}
+NOT_FOUND = json_response(404, {"message": "404 Group Not Found"})
+FORBIDDEN = json_response(403, {"message": "403 Forbidden"})
+REPORTER = json_response(200, gitlab_fixture("member_reporter.json"))
+
+
 @pytest.mark.contract
 class TestGitlabReconnect:
     @pytest.mark.django_db
-    def test_reconnect_with_another_group_detaches_the_old_group(
+    def test_reconnect_with_another_group_keeps_the_old_group_that_the_token_can_use(
         self, session_client, workspace, fake_http, mock_celery
     ):
-        add_gitlab_connect_routes(fake_http)
-        connect(session_client, workspace.slug)
-        connection = AgentGitConnection.objects.get(workspace=workspace, provider="gitlab")
-        old_group = AgentGitAccount.objects.get(connection=connection)
-        from plane.db.models import AgentGitRepository
-
-        repository = AgentGitRepository.objects.create(
-            account=old_group,
-            workspace=workspace,
-            provider="gitlab",
-            external_id="101",
-            full_name="platform/api",
-            owner_login="platform",
-            default_branch="main",
-            clone_url="https://git.example.com/platform/api.git",
-        )
-        created = session_client.post(
-            projects_url(workspace.slug),
-            project_payload("Old", "OLD", {**repository_ref(repository)}),
-            format="json",
-        )
-        assert created.status_code == status.HTTP_201_CREATED, created.data
+        connection = connected(session_client, workspace, fake_http)
+        platform = AgentGitAccount.objects.get(connection=connection)
+        binding = bound(session_client, workspace, platform, 101, "OLD")
         add_gitlab_connect_routes(
             fake_http,
             group=json_response(200, {**gitlab_fixture("group.json"), "id": 20, "full_path": "data"}),
             group_path="data",
         )
+        add_gitlab_group_routes(fake_http, 19, 19, full_path="platform")
 
         response = connect(session_client, workspace.slug, group_path="data")
 
         assert response.status_code == status.HTTP_201_CREATED, response.data
-        states = dict(AgentGitAccount.objects.filter(connection=connection).values_list("login", "state"))
-        assert states == {"platform": "detached", "data": "attached"}
-        from plane.agent.services.git_connection import binding_availability
+        assert response.data["detached_groups"] == []
+        assert group_states(connection) == {"platform": "attached", "data": "attached"}
+        assert binding_availability(binding)["available"] is True
 
-        binding = ProjectRepositoryBinding.objects.get(project_id=created.data["id"])
-        assert binding_availability(binding) == {"available": False, "reason": "repository_unavailable"}
+    @pytest.mark.django_db
+    def test_reconnect_with_another_group_detaches_the_group_that_the_token_cannot_use(
+        self, session_client, workspace, fake_http, mock_celery
+    ):
+        connection = connected(session_client, workspace, fake_http)
+        platform = AgentGitAccount.objects.get(connection=connection)
+        binding = bound(session_client, workspace, platform, 101, "OLD")
+        add_gitlab_connect_routes(
+            fake_http,
+            group=json_response(200, {**gitlab_fixture("group.json"), "id": 20, "full_path": "data"}),
+            group_path="data",
+        )
+        add_gitlab_group_routes(fake_http, 19, 19, group=NOT_FOUND)
+
+        response = connect(session_client, workspace.slug, group_path="data")
+
+        assert response.status_code == status.HTTP_201_CREATED, response.data
+        assert group_states(connection) == {"platform": "detached", "data": "attached"}
+        binding.refresh_from_db()
+        assert binding_availability(binding) == UNAVAILABLE
 
     @pytest.mark.django_db
     def test_old_group_cannot_be_attached_again_with_the_new_token(
         self, session_client, workspace, fake_http, mock_celery
     ):
-        add_gitlab_connect_routes(fake_http)
-        connect(session_client, workspace.slug)
-        connection = AgentGitConnection.objects.get(workspace=workspace, provider="gitlab")
-        old_group = AgentGitAccount.objects.get(connection=connection)
+        connection = connected(session_client, workspace, fake_http)
+        platform = AgentGitAccount.objects.get(connection=connection)
         add_gitlab_connect_routes(
             fake_http,
             group=json_response(200, {**gitlab_fixture("group.json"), "id": 20, "full_path": "data"}),
             group_path="data",
         )
+        add_gitlab_group_routes(fake_http, 19, 19, group=NOT_FOUND)
         assert connect(session_client, workspace.slug, group_path="data").status_code == status.HTTP_201_CREATED
         mock_celery.reset_mock()
 
         response = session_client.post(
-            f"/api/workspaces/{workspace.slug}/agent-git/gitlab/accounts/{old_group.id}/attach/", {}, format="json"
+            f"/api/workspaces/{workspace.slug}/agent-git/gitlab/accounts/{platform.id}/attach/", {}, format="json"
         )
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert response.data == {"error": "account_attach_not_supported", "provider": "gitlab", "detail": "connect"}
-        states = dict(AgentGitAccount.objects.filter(connection=connection).values_list("login", "state"))
-        assert states == {"platform": "detached", "data": "attached"}
+        assert group_states(connection) == {"platform": "detached", "data": "attached"}
         mock_celery.assert_not_called()
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize("disconnect_first", [True, False], ids=["disconnected", "reconnect-required"])
+    def test_reconnect_keeps_the_groups_that_the_token_can_use(
+        self, disconnect_first, session_client, workspace, fake_http, mock_celery
+    ):
+        connection = connected(session_client, workspace, fake_http)
+        data, guests = old_group(connection, 20, "data"), old_group(connection, 30, "guests")
+        data_binding = bound(session_client, workspace, data, 201, "DATA")
+        guests_binding = bound(session_client, workspace, guests, 301, "GUEST")
+        if disconnect_first:
+            session_client.delete(gitlab_connection_url(workspace.slug))
+        else:
+            AgentGitConnection.objects.filter(pk=connection.pk).update(status="reconnect_required")
+        add_gitlab_connect_routes(fake_http)
+        add_gitlab_group_routes(fake_http, 20, 20, group=NOT_FOUND)
+        add_gitlab_group_routes(fake_http, 30, 30, member=REPORTER)
+
+        response = connect(session_client, workspace.slug)
+
+        assert response.status_code == status.HTTP_201_CREATED, response.data
+        assert response.data["detached_groups"] == ["data", "guests"]
+        assert group_states(connection) == {"platform": "attached", "data": "detached", "guests": "detached"}
+        for binding in (data_binding, guests_binding):
+            binding.refresh_from_db()
+            assert binding_availability(binding) == UNAVAILABLE
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize("member", [NOT_FOUND, FORBIDDEN], ids=["not-a-member", "member-list-refused"])
+    def test_group_without_a_readable_role_is_detached(self, member, session_client, workspace, fake_http, mock_celery):
+        connection = connected(session_client, workspace, fake_http)
+        old_group(connection, 20, "data")
+        add_gitlab_connect_routes(fake_http)
+        add_gitlab_group_routes(fake_http, 20, 20, member=member)
+
+        response = connect(session_client, workspace.slug)
+
+        assert response.data["detached_groups"] == ["data"]
+        assert group_states(connection) == {"platform": "attached", "data": "detached"}
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize(
+        "routes, code",
+        [
+            (
+                {"group": ProviderError("gitlab_url_unreachable", "gitlab", "timeout", http_status=502)},
+                "gitlab_url_unreachable",
+            ),
+            ({"group": json_response(500, {"message": "500"})}, "gitlab_unexpected_response"),
+            ({"member": json_response(429, {"message": "429"})}, "gitlab_unexpected_response"),
+            ({"group": json_response(200, [])}, "gitlab_unexpected_response"),
+            ({"member": json_response(200, {"id": 77, "access_level": "owner"})}, "gitlab_unexpected_response"),
+            ({"group": json_response(401, {"message": "401"})}, "gitlab_token_invalid"),
+            ({"member": json_response(401, {"message": "401"})}, "gitlab_token_invalid"),
+        ],
+        ids=[
+            "timeout",
+            "server-error",
+            "rate-limit",
+            "malformed-group",
+            "malformed-role",
+            "group-401",
+            "member-401",
+        ],
+    )
+    def test_unclear_answer_for_an_old_group_changes_nothing(
+        self, routes, code, session_client, workspace, fake_http, mock_celery
+    ):
+        connection = connected(session_client, workspace, fake_http)
+        old_group(connection, 20, "data")
+        before = snapshot(connection)
+        add_gitlab_connect_routes(fake_http)
+        add_gitlab_group_routes(fake_http, 20, 20, **routes)
+
+        response = connect(session_client, workspace.slug, token="glpat-replacement")
+
+        assert response.data["error"] == code
+        assert snapshot(connection) == before
+
+    @pytest.mark.django_db
+    def test_renamed_group_stays_attached_with_its_new_path(self, session_client, workspace, fake_http, mock_celery):
+        connection = connected(session_client, workspace, fake_http)
+        data = old_group(connection, 20, "data")
+        add_gitlab_connect_routes(fake_http)
+        add_gitlab_group_routes(fake_http, 20, 20, full_path="analytics")
+
+        response = connect(session_client, workspace.slug)
+
+        assert response.data["detached_groups"] == []
+        data.refresh_from_db()
+        assert (data.login, data.state, data.attached_by_id, data.attached_at) == ("analytics", "attached", None, None)
+
+    @pytest.mark.django_db
+    def test_removed_group_stays_removed_and_is_not_read(self, session_client, workspace, fake_http, mock_celery):
+        connection = connected(session_client, workspace, fake_http)
+        old_group(connection, 20, "data", state="detached")
+        add_gitlab_connect_routes(fake_http)
+
+        response = connect(session_client, workspace.slug)
+
+        assert response.data["detached_groups"] == []
+        assert group_states(connection) == {"platform": "attached", "data": "detached"}
+        assert "groups/20" not in visited(fake_http)
+
+    @pytest.mark.django_db
+    def test_removed_group_in_the_form_is_checked_and_attached_again(
+        self, session_client, workspace, fake_http, mock_celery
+    ):
+        connection = connected(session_client, workspace, fake_http)
+        platform = AgentGitAccount.objects.get(connection=connection)
+        binding = bound(session_client, workspace, platform, 101, "OLD")
+        AgentGitAccount.objects.filter(pk=platform.pk).update(state="detached")
+        add_gitlab_connect_routes(fake_http)
+
+        response = connect(session_client, workspace.slug)
+
+        assert response.status_code == status.HTTP_201_CREATED, response.data
+        assert "groups/19/members/all/77" in visited(fake_http)
+        assert group_states(connection) == {"platform": "attached"}
+        binding.refresh_from_db()
+        assert binding_availability(binding)["available"] is True
+
+    @pytest.mark.django_db
+    def test_form_group_that_is_already_attached_is_checked_once(
+        self, session_client, workspace, fake_http, mock_celery
+    ):
+        connected(session_client, workspace, fake_http)
+        add_gitlab_connect_routes(fake_http)
+
+        connect(session_client, workspace.slug)
+
+        assert visited(fake_http) == [
+            "personal_access_tokens/self",
+            "version",
+            "user",
+            "groups/platform",
+            "groups/19/members/all/77",
+        ]
+
+    @pytest.mark.django_db
+    def test_another_server_detaches_every_old_group_without_reading_it(
+        self, session_client, workspace, fake_http, mock_celery
+    ):
+        connection = connected(session_client, workspace, fake_http)
+        old_group(connection, 20, "data")
+        session_client.delete(gitlab_connection_url(workspace.slug))
+        fake_http.calls.clear()
+        new_host = "gitlab.new.example"
+        for path, body in (
+            ("personal_access_tokens/self", gitlab_fixture("token_self_active.json")),
+            ("version", gitlab_fixture("version.json")),
+            ("user", gitlab_fixture("user_bot.json")),
+            ("groups/platform", {**gitlab_fixture("group.json"), "id": 99}),
+            ("groups/99/members/all/77", gitlab_fixture("member_developer.json")),
+        ):
+            fake_http.add("GET", f"{new_host}/api/v4/{path}", json_response(200, body))
+
+        response = connect(session_client, workspace.slug, base_url=f"https://{new_host}")
+
+        assert response.status_code == status.HTTP_201_CREATED, response.data
+        assert response.data["detached_groups"] == ["data", "platform"]
+        assert visited(fake_http)[3:] == ["groups/platform", "groups/99/members/all/77"]
+        assert list(
+            AgentGitAccount.objects.filter(connection=connection, state="attached").values_list(
+                "external_id", flat=True
+            )
+        ) == ["99"]
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize("change", ["added", "removed", "new-token"])
+    def test_change_by_another_admin_during_the_check_stores_nothing(
+        self, change, session_client, workspace, fake_http, mock_celery
+    ):
+        connection = connected(session_client, workspace, fake_http)
+        data = old_group(connection, 20, "data")
+        changed = {}
+
+        def role_after_change(call):
+            if change == "added":
+                old_group(connection, 30, "guests")
+            elif change == "removed":
+                AgentGitAccount.objects.filter(pk=data.pk).update(state="detached")
+            else:
+                AgentGitConnection.objects.filter(pk=connection.pk).update(access_token="stored-by-another-admin")
+            changed["snapshot"] = snapshot(connection)
+            return json_response(200, gitlab_fixture("member_developer.json"))
+
+        add_gitlab_connect_routes(fake_http)
+        add_gitlab_group_routes(fake_http, 20, 20, full_path="data", member=role_after_change)
+
+        response = connect(session_client, workspace.slug, token="glpat-replacement")
+
+        assert response.status_code == status.HTTP_409_CONFLICT
+        assert response.data == {"error": "gitlab_connection_changed", "provider": "gitlab"}
+        assert snapshot(connection) == changed["snapshot"]
+
+    @pytest.mark.django_db
+    def test_old_groups_share_the_thirty_second_budget(self, session_client, workspace, fake_http, mock_celery):
+        connection = connected(session_client, workspace, fake_http)
+        old_group(connection, 20, "data")
+        add_gitlab_connect_routes(fake_http)
+        add_gitlab_group_routes(fake_http, 20, 20, full_path="data")
+        before = time.monotonic()
+
+        connect(session_client, workspace.slug)
+
+        assert len(fake_http.calls) == 7
+        deadlines = {call["deadline"] for call in fake_http.calls}
+        assert len(deadlines) == 1
+        assert before + 29 <= deadlines.pop() <= time.monotonic() + 30
 
     @pytest.mark.django_db
     def test_another_base_url_needs_disconnect_first(self, session_client, workspace, fake_http, mock_celery):

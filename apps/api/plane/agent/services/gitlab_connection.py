@@ -10,11 +10,16 @@ is stored unless all of them pass. ``/personal_access_tokens/self`` runs
 before ``/version`` because it accepts a token of any scope, while
 ``/version`` refuses a ``write_repository``-only token with 403, which
 would hide the missing-scope reason.
+
+One token serves every attached group. A group is attached only after the
+stored token passed the group check for it: on connect, when an admin adds
+its path, and again for each attached group on a reconnect.
 """
 
 # Python imports
 import datetime
 import logging
+import re
 import ssl
 from types import SimpleNamespace
 from urllib.parse import quote, urlsplit
@@ -56,6 +61,10 @@ ACCESS_LEVEL_NAMES = {
     50: "Owner",
 }
 NOT_BOT_WARNING = "gitlab_token_not_bot"
+# Only these answers of the group check mean that the token cannot use a group.
+NO_ACCESS_CODES = ("gitlab_group_not_found", "gitlab_role_too_low")
+# The user name of the bot of a Group Access Token holds the ID of its group.
+GROUP_BOT_LOGIN = re.compile(r"^group_(\d+)_bot_")
 
 
 def _error(code, detail="", http_status=400):
@@ -202,7 +211,7 @@ def _check_json(response, not_found_code=None):
 
 def _check_member(client, group_id, user_id, deadline):
     response = client.get(f"groups/{group_id}/members/all/{user_id}", deadline=deadline)
-    if response.status_code == 404:
+    if response.status_code in (403, 404):
         raise _error("gitlab_role_too_low", "none")
     member = _check_json(response)
     try:
@@ -211,6 +220,29 @@ def _check_member(client, group_id, user_id, deadline):
         raise _error("gitlab_unexpected_response", "access_level", http_status=502)
     if level < DEVELOPER_ACCESS_LEVEL:
         raise _error("gitlab_role_too_low", ACCESS_LEVEL_NAMES.get(level, str(level)))
+
+
+def _check_group(client, ref, user_id, deadline):
+    """Return the group ``ref`` (URL-encoded path or ID) when the token user is Developer or higher in it."""
+    # Without ``with_projects=false`` GitLab adds the projects, which is slow and can pass the response size cap.
+    response = client.get(f"groups/{ref}", params={"with_projects": "false"}, deadline=deadline)
+    group = _check_json(response, "gitlab_group_not_found")
+    _check_member(client, group["id"], user_id, deadline)
+    return group
+
+
+def _group_login(group):
+    return str(group.get("full_path") or group.get("path") or group["id"])[:255]
+
+
+def _ensure_unchanged(current, checked):
+    """Require the server and the token that a check used (the caller holds the row lock on ``current``).
+
+    ``checked`` is the connection as it was read before the check, or ``None``. Each save of a token
+    gives a new stored value, so the comparison also finds a reconnect with the same token.
+    """
+    if (current and (current.base_url, current.access_token)) != (checked and (checked.base_url, checked.access_token)):
+        raise _error("gitlab_connection_changed", http_status=409)
 
 
 def _ensure_same_base_url(connection, base_url):
@@ -223,28 +255,53 @@ def _ensure_same_base_url(connection, base_url):
 
 
 def connect(workspace, user, *, base_url, group_path, token, ca_bundle, request_host):
-    """Run the connect checks and store the connection and its single attached group."""
+    """Run the connect checks, store the connection and attach the group of ``group_path``.
+
+    Every group that was attached before is checked again with the new token. Returns
+    ``(connection, detached)``: ``detached`` lists the paths of the groups that this connect detached.
+    A group on another server has no meaning on the new one, so it is detached without a check.
+    """
     base_url, host = normalize_base_url(base_url)
     _check_host_allowed(host, request_host)
     ca_bundle = _validate_ca_bundle(ca_bundle)
     group_path = group_path.strip().strip("/")
     if not group_path:
         raise _error("invalid_request")
-    _ensure_same_base_url(git_connection.get_connection(workspace.id, PROVIDER), base_url)
+    before = git_connection.get_connection(workspace.id, PROVIDER)
+    _ensure_same_base_url(before, base_url)
+    attached_before = _attached_accounts(before) if before else []
+    same_server = before is not None and before.base_url == base_url
 
     deadline = http.new_deadline(CONNECT_BUDGET_SECONDS)
     client = GitlabClient(SimpleNamespace(base_url=base_url, host=host, ca_bundle=ca_bundle), token)
     token_info, expires_at = _check_token(client, deadline)
     server_version = _check_version(client, deadline)
     token_user = _check_json(client.get("user", deadline=deadline))
-    group = _check_json(client.get(f"groups/{quote(group_path, safe='')}", deadline=deadline), "gitlab_group_not_found")
-    _check_member(client, group["id"], token_user["id"], deadline)
+    group = _check_group(client, quote(group_path, safe=""), token_user["id"], deadline)
+
+    kept_logins = {}
+    if same_server:
+        for account in attached_before:
+            if account.external_id == str(group["id"]):
+                continue
+            try:
+                checked = _check_group(client, account.external_id, token_user["id"], deadline)
+            except ProviderError as error:
+                if error.code not in NO_ACCESS_CODES:
+                    raise
+            else:
+                kept_logins[account.pk] = _group_login(checked)
 
     with transaction.atomic():
         connection = (
             AgentGitConnection.objects.select_for_update().filter(workspace=workspace, provider=PROVIDER).first()
         )
         _ensure_same_base_url(connection, base_url)
+        _ensure_unchanged(connection, before)
+        # The row locks make a concurrent remove either visible here or wait for this save.
+        attached = _attached_accounts(connection, lock=True) if connection else []
+        if {account.pk for account in attached} != {account.pk for account in attached_before}:
+            raise _error("gitlab_connection_changed", http_status=409)
         connection = connection or AgentGitConnection(workspace=workspace, provider=PROVIDER)
         is_bot = bool(token_user.get("bot"))
         connection.base_url = base_url
@@ -265,29 +322,88 @@ def connect(workspace, user, *, base_url, group_path, token, ca_bundle, request_
         connection.last_error = ""
         connection.warnings = [] if is_bot else [NOT_BOT_WARNING]
         connection.save()
-        _attach_single_group(connection, group, user)
+        form_account = _attach_group(connection, group, user)
+        detached = []
+        for account in attached:
+            if account.pk == form_account.pk:
+                continue
+            if account.pk in kept_logins:
+                account.login = kept_logins[account.pk]
+                account.save(update_fields=["login", "updated_at"])
+            else:
+                account.state = AgentGitAccountState.DETACHED
+                account.removed_at = timezone.now()
+                account.save(update_fields=["state", "removed_at", "updated_at"])
+                detached.append(account.login)
     logger.info("gitlab connection %s connected for workspace %s", connection.id, workspace.id)
-    return connection
+    return connection, sorted(detached)
 
 
-def _attach_single_group(connection, group, user):
-    """One token is bound to one group: attach it and detach every other group of the connection."""
-    now = timezone.now()
-    account, _ = AgentGitAccount.objects.get_or_create(
+def add_group(workspace, user, group_path):
+    """Check one more group with the stored token and attach it. No other group changes."""
+    group_path = group_path.strip().strip("/")
+    if not group_path:
+        raise _error("invalid_request")
+    # Read before ``usable_token``: a token stored in between then fails the comparison below.
+    connection = git_connection.get_connection(workspace.id, PROVIDER)
+    blocked = git_connection.status_error(connection)
+    if blocked:
+        blocked.provider = PROVIDER
+        raise blocked
+    token = usable_token(connection.id)
+
+    client = GitlabClient(connection, token)
+    deadline = http.new_deadline(CONNECT_BUDGET_SECONDS)
+    try:
+        group = _check_group(client, quote(group_path, safe=""), connection.account_external_id, deadline)
+    except ProviderError as error:
+        if error.code == "gitlab_token_invalid":
+            # ``record_token_invalid`` does not know which token failed and could stop a newer one.
+            with transaction.atomic():
+                git_connection.mark_reconnect_required(_lock_for_add(connection), error.code)
+        raise
+
+    with transaction.atomic():
+        locked = _lock_for_add(connection)
+        if AgentGitAccount.objects.filter(
+            connection=locked, external_id=str(group["id"]), state=AgentGitAccountState.ATTACHED
+        ).exists():
+            raise _error("gitlab_group_already_attached", http_status=409)
+        account = _attach_group(locked, group, user)
+    logger.info("gitlab group %s added to connection %s", account.external_id, locked.id)
+    return account
+
+
+def _lock_for_add(checked):
+    """Lock the connection that one group was checked with, and require that it did not change."""
+    current = AgentGitConnection.objects.select_for_update().get(pk=checked.pk)
+    if current.status == AgentGitConnectionStatus.DISCONNECTED:
+        raise _error("provider_disconnected", http_status=409)
+    _ensure_unchanged(current, checked)
+    return current
+
+
+def _attached_accounts(connection, lock=False):
+    accounts = AgentGitAccount.objects.filter(connection=connection, state=AgentGitAccountState.ATTACHED)
+    return list(accounts.select_for_update() if lock else accounts)
+
+
+def _attach_group(connection, group, user):
+    account, _ = AgentGitAccount.objects.update_or_create(
         connection=connection,
         external_id=str(group["id"]),
-        defaults={"workspace_id": connection.workspace_id, "provider": PROVIDER, "login": group.get("full_path", "")},
+        defaults={
+            "workspace_id": connection.workspace_id,
+            "provider": PROVIDER,
+            "login": _group_login(group),
+            "account_type": "Group",
+            "state": AgentGitAccountState.ATTACHED,
+            "attached_by": user,
+            "attached_at": timezone.now(),
+            "removed_at": None,
+        },
     )
-    account.login = str(group.get("full_path") or group.get("path") or group["id"])[:255]
-    account.account_type = "Group"
-    account.state = AgentGitAccountState.ATTACHED
-    account.attached_by = user
-    account.attached_at = now
-    account.removed_at = None
-    account.save()
-    AgentGitAccount.objects.filter(connection=connection).exclude(pk=account.pk).exclude(
-        state=AgentGitAccountState.DETACHED
-    ).update(state=AgentGitAccountState.DETACHED, removed_at=now)
+    return account
 
 
 def usable_token(connection_id):
@@ -313,9 +429,16 @@ def usable_token(connection_id):
 
 
 def access_token_settings_url(connection):
-    """Group page where an admin revokes the Group Access Token."""
+    """Group page where an admin revokes the Group Access Token, or ``""``.
+
+    The group is the one of the token's bot user, attached or not. A token of a person or of a
+    service account is not listed on a group page.
+    """
+    match = GROUP_BOT_LOGIN.match(connection.account_login)
+    if not match:
+        return ""
     group = (
-        AgentGitAccount.objects.filter(connection=connection, state=AgentGitAccountState.ATTACHED)
+        AgentGitAccount.objects.filter(connection=connection, external_id=match.group(1))
         .values_list("login", flat=True)
         .first()
     )

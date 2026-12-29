@@ -10,6 +10,7 @@ Import the fixtures you need into a test module, for example
 
 import logging
 from datetime import timedelta
+from urllib.parse import quote
 from uuid import uuid4
 
 import pytest
@@ -300,6 +301,17 @@ def add_gitlab_connect_routes(
     fake.add("GET", gitlab_path("user", base_path), user_response)
     fake.add("GET", gitlab_path(f"groups/{encoded_group}", base_path), group_response)
     fake.add("GET", gitlab_path(f"groups/{group_id}/members/all/{user_id}", base_path), response(member))
+    return fake
+
+
+def add_gitlab_group_routes(fake, ref, group_id, *, full_path=None, group=None, member=None):
+    """Script the check of one group, read by ``ref`` (path or ID), for the token user of ``user_bot.json``."""
+    group = group or json_response(
+        200, {**gitlab_fixture("group.json"), "id": group_id, "full_path": full_path or str(ref)}
+    )
+    member = member or json_response(200, gitlab_fixture("member_developer.json"))
+    fake.add("GET", gitlab_path(f"groups/{quote(str(ref), safe='')}"), group)
+    fake.add("GET", gitlab_path(f"groups/{group_id}/members/all/77"), member)
     return fake
 
 

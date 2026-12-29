@@ -10,13 +10,14 @@ import { Button } from "@makeplane/propel/components/button";
 import { InputField } from "@makeplane/propel/components/input-field";
 import { TextAreaField } from "@makeplane/propel/components/text-area-field";
 import { useTranslation } from "@plane/i18n";
+import type { TAgentGitlabConnectResult } from "@plane/types";
 import { useAgentGit } from "@/hooks/store/use-agent-git";
 import { agentGitErrorMessage } from "../provider-meta";
 
-type Props = { workspaceSlug: string };
+type Props = { workspaceSlug: string; onConnected: (result: TAgentGitlabConnectResult) => void };
 
 /** GitLab connect form. The token is sent once; the API never returns it. */
-export const GitlabTokenForm = observer(function GitlabTokenForm({ workspaceSlug }: Props) {
+export const GitlabTokenForm = observer(function GitlabTokenForm({ workspaceSlug, onConnected }: Props) {
   const { t } = useTranslation();
   const { connectGitlab } = useAgentGit();
   const [baseUrl, setBaseUrl] = useState("");
@@ -33,13 +34,14 @@ export const GitlabTokenForm = observer(function GitlabTokenForm({ workspaceSlug
     setIsSubmitting(true);
     setError(null);
     try {
-      await connectGitlab(workspaceSlug, {
+      const result = await connectGitlab(workspaceSlug, {
         base_url: baseUrl.trim(),
         group_path: groupPath.trim(),
         token: token.trim(),
         ...(caBundle.trim() ? { ca_bundle: caBundle } : {}),
       });
       setToken("");
+      onConnected(result);
     } catch (connectError) {
       setError(agentGitErrorMessage(t, connectError));
     } finally {

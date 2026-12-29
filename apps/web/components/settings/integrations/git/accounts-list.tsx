@@ -15,6 +15,7 @@ import { setToast } from "@plane/blocks/toast";
 import { useTranslation } from "@plane/i18n";
 import type { TAgentGitAccount, TAgentGitAccountRemoval, TAgentGitConnection, TAgentGitError } from "@plane/types";
 import { useAgentGit } from "@/hooks/store/use-agent-git";
+import { AddGitlabGroupDialog } from "./gitlab/add-group-dialog";
 import { agentGitConnectionsKey, agentGitErrorMessage } from "./provider-meta";
 
 type Props = {
@@ -65,7 +66,7 @@ function AccountRow(props: {
       ) : (
         <span className="text-caption-sm-medium text-tertiary">{t("agent_git.accounts.candidate")}</span>
       )}
-      {canEdit && isAttached && account.provider === "github" && (
+      {canEdit && isAttached && (
         <Button
           variant="tertiary"
           size="sm"
@@ -91,7 +92,7 @@ function AccountRow(props: {
   );
 }
 
-/** Installations of the GitHub connection: attach candidates and connect an organisation. */
+/** GitHub installations (attach, connect an organisation) or GitLab groups (add by path); both can be removed. */
 export const GitAccountsList = observer(function GitAccountsList({ workspaceSlug, connection, canEdit }: Props) {
   const { t } = useTranslation();
   const { fetchAccounts, getAccounts, syncGithubAccounts, attachAccount, removeAccount } = useAgentGit();
@@ -99,6 +100,8 @@ export const GitAccountsList = observer(function GitAccountsList({ workspaceSlug
   const [removeTarget, setRemoveTarget] = useState<TAgentGitAccount | null>(null);
   const [isRemoving, setIsRemoving] = useState(false);
   const [lastRemoval, setLastRemoval] = useState<TAgentGitAccountRemoval | null>(null);
+  const [isAddGroupOpen, setIsAddGroupOpen] = useState(false);
+  const isGitlab = connection.provider === "gitlab";
   const discoverInstallations = useRef(false);
   useSWR(`AGENT_GIT_ACCOUNTS_${workspaceSlug}_${connection.provider}`, () => {
     if (canEdit && connection.provider === "github" && discoverInstallations.current) {
@@ -158,7 +161,10 @@ export const GitAccountsList = observer(function GitAccountsList({ workspaceSlug
         isOpen={removeTarget !== null}
         variant="danger"
         title={t("agent_git.accounts.remove_confirm_title", { name: removeTarget?.login ?? "" })}
-        content={t("agent_git.accounts.remove_confirm_content", { name: removeTarget?.login ?? "" })}
+        content={t(
+          isGitlab ? "agent_git.accounts.gitlab_remove_confirm_content" : "agent_git.accounts.remove_confirm_content",
+          { name: removeTarget?.login ?? "" }
+        )}
         handleClose={() => setRemoveTarget(null)}
         handleSubmit={handleRemove}
         isSubmitting={isRemoving}
@@ -168,6 +174,15 @@ export const GitAccountsList = observer(function GitAccountsList({ workspaceSlug
         <h4 id="agent-git-accounts-title" className="flex-1 text-body-sm-semibold text-primary">
           {t("agent_git.accounts.title")}
         </h4>
+        {canEdit && isGitlab && (
+          <Button
+            variant="secondary"
+            size="sm"
+            stretch="auto"
+            label={t("agent_git.accounts.add_group")}
+            onClick={() => setIsAddGroupOpen(true)}
+          />
+        )}
         {canEdit && connection.provider === "github" && connection.install_url && (
           <AnchorButton
             variant="secondary"
@@ -181,26 +196,39 @@ export const GitAccountsList = observer(function GitAccountsList({ workspaceSlug
           />
         )}
       </div>
+      {isGitlab && (
+        <AddGitlabGroupDialog
+          isOpen={isAddGroupOpen}
+          onClose={() => setIsAddGroupOpen(false)}
+          workspaceSlug={workspaceSlug}
+          onReconnectError={showError}
+        />
+      )}
       {lastRemoval && (
         <div
           role="status"
           className="flex flex-wrap items-center gap-2 rounded-md border border-subtle bg-layer-1 px-3 py-2 text-caption-sm-regular text-secondary"
         >
           <span className="flex-1">
-            {t("agent_git.accounts.removed", { name: lastRemoval.login })} {t("agent_git.accounts.removed_hint")}
+            {t("agent_git.accounts.removed", { name: lastRemoval.login })}{" "}
+            {lastRemoval.provider === "github" && t("agent_git.accounts.removed_hint")}
           </span>
-          <AnchorButton
-            variant="secondary"
-            size="sm"
-            href={lastRemoval.settings_url}
-            external
-            label={t("agent_git.accounts.open_settings")}
-          />
+          {lastRemoval.provider === "github" && (
+            <AnchorButton
+              variant="secondary"
+              size="sm"
+              href={lastRemoval.settings_url}
+              external
+              label={t("agent_git.accounts.open_settings")}
+            />
+          )}
         </div>
       )}
       <ul className="rounded-lg border border-subtle bg-surface-1">
         {accounts.length === 0 && (
-          <li className="px-4 py-3 text-caption-sm-regular text-tertiary">{t("agent_git.accounts.empty")}</li>
+          <li className="px-4 py-3 text-caption-sm-regular text-tertiary">
+            {t(isGitlab ? "agent_git.accounts.gitlab_empty" : "agent_git.accounts.empty")}
+          </li>
         )}
         {accounts.map((account) => (
           <AccountRow

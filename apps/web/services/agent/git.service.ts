@@ -17,6 +17,7 @@ import type {
   TAgentGitRepositoryPage,
   TProjectRepository,
   TAgentGitlabConnectInput,
+  TAgentGitlabConnectResult,
   TAgentGitRepositoryQuery,
   TAgentGithubDeviceAuthorization,
   TAgentGithubDeviceAuthorizationKind,
@@ -85,7 +86,7 @@ export class AgentGitService extends APIService {
       });
   }
 
-  async connectGitlab(workspaceSlug: string, data: TAgentGitlabConnectInput): Promise<TAgentGitConnection> {
+  async connectGitlab(workspaceSlug: string, data: TAgentGitlabConnectInput): Promise<TAgentGitlabConnectResult> {
     return this.post(`${this.base(workspaceSlug)}/gitlab/connection/`, data)
       .then((response) => response?.data)
       .catch((error) => {
@@ -111,6 +112,14 @@ export class AgentGitService extends APIService {
 
   async syncGithubAccounts(workspaceSlug: string): Promise<TAgentGitAccount[]> {
     return this.post(`${this.base(workspaceSlug)}/github/accounts/sync/`, {})
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw toAgentGitError(error);
+      });
+  }
+
+  async addGitlabGroup(workspaceSlug: string, groupPath: string): Promise<TAgentGitAccount> {
+    return this.post(`${this.base(workspaceSlug)}/gitlab/accounts/`, { group_path: groupPath })
       .then((response) => response?.data)
       .catch((error) => {
         throw toAgentGitError(error);

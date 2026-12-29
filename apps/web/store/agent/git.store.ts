@@ -13,6 +13,7 @@ import type {
   TAgentGitPolicy,
   TAgentGitProvider,
   TAgentGitlabConnectInput,
+  TAgentGitlabConnectResult,
   TAgentGithubDeviceAuthorization,
   TAgentGithubDeviceAuthorizationKind,
 } from "@plane/types";
@@ -33,7 +34,8 @@ export interface IAgentGitStore {
     accountId: string
   ) => Promise<TAgentGitAccountRemoval>;
   disconnect: (workspaceSlug: string, provider: TAgentGitProvider) => Promise<TAgentGitDisconnectResult>;
-  connectGitlab: (workspaceSlug: string, data: TAgentGitlabConnectInput) => Promise<TAgentGitConnection>;
+  connectGitlab: (workspaceSlug: string, data: TAgentGitlabConnectInput) => Promise<TAgentGitlabConnectResult>;
+  addGitlabGroup: (workspaceSlug: string, groupPath: string) => Promise<TAgentGitAccount>;
   /** Change-request policy keyed by workspace slug, then provider. */
   policiesByWorkspace: Record<string, Partial<Record<TAgentGitProvider, TAgentGitPolicy>>>;
   getPolicy: (workspaceSlug: string, provider: TAgentGitProvider) => TAgentGitPolicy | undefined;
@@ -76,6 +78,7 @@ export class AgentGitStore implements IAgentGitStore {
       fetchConnections: action,
       disconnect: action,
       connectGitlab: action,
+      addGitlabGroup: action,
       fetchAccounts: action,
       syncGithubAccounts: action,
       attachAccount: action,
@@ -114,15 +117,24 @@ export class AgentGitStore implements IAgentGitStore {
     this.service.cancelGithubDeviceAuthorization(workspaceSlug, authorizationId);
 
   connectGitlab = async (workspaceSlug: string, data: TAgentGitlabConnectInput) => {
-    const connection = await this.service.connectGitlab(workspaceSlug, data);
+    const result = await this.service.connectGitlab(workspaceSlug, data);
+    const { detached_groups: _detached, ...connection } = result;
     runInAction(() => {
       this.connectionsByWorkspace[workspaceSlug] = {
         ...this.connectionsByWorkspace[workspaceSlug],
         gitlab: connection,
       };
     });
-    await this.fetchAccounts(workspaceSlug, "gitlab");
-    return connection;
+    // The connection is saved: a failed list read must not report the connect as failed.
+    await this.fetchAccounts(workspaceSlug, "gitlab").catch(() => undefined);
+    return result;
+  };
+
+  addGitlabGroup = async (workspaceSlug: string, groupPath: string) => {
+    const account = await this.service.addGitlabGroup(workspaceSlug, groupPath);
+    // The group is saved: a failed list read must not report the add as failed.
+    await this.fetchAccounts(workspaceSlug, "gitlab").catch(() => undefined);
+    return account;
   };
 
   disconnect = async (workspaceSlug: string, provider: TAgentGitProvider) => {
