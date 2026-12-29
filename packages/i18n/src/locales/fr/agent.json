@@ -557,6 +557,40 @@
       "admin_key_required": "Enter the System Admin API key.",
       "invalid_request": "The request is not valid.",
       "generic": "Something went wrong. Try again."
+    },
+    "layerly": {
+      "name": "Layerly",
+      "blurb": "Liez des scènes et des fichiers PSD Layerly à des tâches et ouvrez-les depuis la tâche.",
+      "description": "Layerly utilise une clé pour cet espace de travail afin de lier des scènes et des fichiers PSD à des tâches.",
+      "active": "Actif",
+      "meta": {
+        "created_by": "Clé créée par",
+        "status": "Statut"
+      },
+      "api_key": "Clé API",
+      "read_only": "Seuls les administrateurs de l’espace de travail peuvent modifier les intégrations.",
+      "has_key": "Plane ne conserve aucune copie de la clé et ne peut donc pas l’afficher de nouveau. Si la clé est perdue, créez-en une nouvelle. L’ancienne clé cesse alors immédiatement de fonctionner.",
+      "no_key": "Il n’y a aucune clé. Créez-en une, puis collez-la dans Layerly : Plugins, Plane, Connect.",
+      "create": "Créer une clé",
+      "replace": {
+        "title": "Créer une nouvelle clé ?",
+        "content": "L’ancienne clé cesse immédiatement de fonctionner. Layerly ne peut pas accéder à Plane tant que vous n’y avez pas collé la nouvelle clé.",
+        "confirm": "Créer une nouvelle clé"
+      },
+      "turn_off": {
+        "title": "Désactiver Layerly ?",
+        "content": "La clé cesse immédiatement de fonctionner et ne peut plus être utilisée. Personne ne peut ajouter ou supprimer des liens Layerly tant que vous n’avez pas créé une nouvelle clé et reconnecté Layerly. Les liens sur les tâches sont conservés.",
+        "confirm": "Désactiver",
+        "hint": "La désactivation arrête immédiatement la clé. Les liens sur les tâches sont conservés et ouvrent toujours Layerly."
+      },
+      "disabled": "Layerly est désactivé.",
+      "new_key": {
+        "title": "Clé créée",
+        "description": "Copiez cette clé et collez-la dans Layerly. Vous ne pourrez plus la voir après avoir fermé cette fenêtre.",
+        "copy": "Copier la clé",
+        "copied": "Clé copiée.",
+        "never_expires": "N’expire jamais"
+      }
     }
   },
   "work_item_timeline": {
@@ -658,5 +692,11 @@
       "no_commit": "no commit",
       "timed_out": "timed out"
     }
+  },
+  "layerly": {
+    "copy": "Copier le lien court",
+    "open": "Ouvrir dans Layerly",
+    "kind_scene": "Scène",
+    "kind_psd": "PSD"
   }
 }

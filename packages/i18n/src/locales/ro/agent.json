@@ -557,6 +557,40 @@
       "admin_key_required": "Enter the System Admin API key.",
       "invalid_request": "The request is not valid.",
       "generic": "Something went wrong. Try again."
+    },
+    "layerly": {
+      "name": "Layerly",
+      "blurb": "Legați scene și fișiere PSD din Layerly de sarcini și deschideți-le din sarcină.",
+      "description": "Layerly folosește o cheie pentru acest spațiu de lucru ca să lege scene și fișiere PSD de sarcini.",
+      "active": "Activ",
+      "meta": {
+        "created_by": "Cheie creată de",
+        "status": "Stare"
+      },
+      "api_key": "Cheie API",
+      "read_only": "Doar administratorii spațiului de lucru pot modifica integrările.",
+      "has_key": "Plane nu păstrează nicio copie a cheii, deci nu o poate afișa din nou. Dacă cheia se pierde, creați una nouă. Cheia veche încetează imediat să funcționeze.",
+      "no_key": "Nu există nicio cheie. Creați una și lipiți-o în Layerly: Plugins, Plane, Connect.",
+      "create": "Creează cheia",
+      "replace": {
+        "title": "Creați o cheie nouă?",
+        "content": "Cheia veche încetează imediat să funcționeze. Layerly nu poate accesa Plane până când nu lipiți acolo cheia nouă.",
+        "confirm": "Creează o cheie nouă"
+      },
+      "turn_off": {
+        "title": "Dezactivați Layerly?",
+        "content": "Cheia încetează imediat să funcționeze și nu poate fi folosită din nou. Nimeni nu poate adăuga sau elimina linkuri Layerly până când nu creați o cheie nouă și conectați din nou Layerly. Linkurile din sarcini rămân.",
+        "confirm": "Dezactivează",
+        "hint": "Dezactivarea oprește imediat cheia. Linkurile din sarcini rămân și deschid în continuare Layerly."
+      },
+      "disabled": "Layerly este dezactivat.",
+      "new_key": {
+        "title": "Cheie creată",
+        "description": "Copiați această cheie și lipiți-o în Layerly. Nu o veți mai putea vedea după ce închideți această fereastră.",
+        "copy": "Copiază cheia",
+        "copied": "Cheie copiată.",
+        "never_expires": "Nu expiră niciodată"
+      }
     }
   },
   "work_item_timeline": {
@@ -658,5 +692,11 @@
       "no_commit": "no commit",
       "timed_out": "timed out"
     }
+  },
+  "layerly": {
+    "copy": "Copiază linkul scurt",
+    "open": "Deschide în Layerly",
+    "kind_scene": "Scenă",
+    "kind_psd": "PSD"
   }
 }

@@ -557,6 +557,40 @@
       "admin_key_required": "Enter the System Admin API key.",
       "invalid_request": "The request is not valid.",
       "generic": "Something went wrong. Try again."
+    },
+    "layerly": {
+      "name": "Layerly",
+      "blurb": "Tautkan scene dan file PSD Layerly ke tugas, lalu buka dari tugas.",
+      "description": "Layerly menggunakan satu kunci untuk ruang kerja ini untuk menautkan scene dan file PSD ke tugas.",
+      "active": "Aktif",
+      "meta": {
+        "created_by": "Kunci dibuat oleh",
+        "status": "Status"
+      },
+      "api_key": "Kunci API",
+      "read_only": "Hanya admin ruang kerja yang dapat mengubah integrasi.",
+      "has_key": "Plane tidak menyimpan salinan kunci, sehingga tidak dapat menampilkannya lagi. Jika kunci hilang, buat yang baru. Kunci lama langsung berhenti berfungsi.",
+      "no_key": "Belum ada kunci. Buat satu, lalu tempel di Layerly: Plugins, Plane, Connect.",
+      "create": "Buat kunci",
+      "replace": {
+        "title": "Buat kunci baru?",
+        "content": "Kunci lama langsung berhenti berfungsi. Layerly tidak dapat mengakses Plane sampai Anda menempelkan kunci baru di sana.",
+        "confirm": "Buat kunci baru"
+      },
+      "turn_off": {
+        "title": "Matikan Layerly?",
+        "content": "Kunci langsung berhenti berfungsi dan tidak dapat digunakan lagi. Tidak ada yang dapat menambah atau menghapus tautan Layerly sampai Anda membuat kunci baru dan menghubungkan Layerly lagi. Tautan pada tugas tetap ada.",
+        "confirm": "Matikan",
+        "hint": "Mematikan akan langsung menghentikan kunci. Tautan pada tugas tetap ada dan masih membuka Layerly."
+      },
+      "disabled": "Layerly dimatikan.",
+      "new_key": {
+        "title": "Kunci dibuat",
+        "description": "Salin kunci ini dan tempel di Layerly. Anda tidak dapat melihatnya lagi setelah menutup jendela ini.",
+        "copy": "Salin kunci",
+        "copied": "Kunci disalin.",
+        "never_expires": "Tidak pernah kedaluwarsa"
+      }
     }
   },
   "work_item_timeline": {
@@ -658,5 +692,11 @@
       "no_commit": "no commit",
       "timed_out": "timed out"
     }
+  },
+  "layerly": {
+    "copy": "Salin tautan pendek",
+    "open": "Buka di Layerly",
+    "kind_scene": "Adegan",
+    "kind_psd": "PSD"
   }
 }

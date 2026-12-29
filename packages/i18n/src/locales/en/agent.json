@@ -557,6 +557,40 @@
       "admin_key_required": "Enter the System Admin API key.",
       "invalid_request": "The request is not valid.",
       "generic": "Something went wrong. Try again."
+    },
+    "layerly": {
+      "name": "Layerly",
+      "blurb": "Link Layerly scenes and PSD files to tasks, and open them from the task.",
+      "description": "Layerly uses one key for this workspace to link scenes and PSD files to tasks.",
+      "active": "Active",
+      "meta": {
+        "created_by": "Key created by",
+        "status": "Status"
+      },
+      "api_key": "API key",
+      "read_only": "Only workspace admins can change integrations.",
+      "has_key": "Plane keeps no copy of the key, so it cannot show it again. If the key is lost, create a new one. The old key then stops at once.",
+      "no_key": "There is no key. Create one, then paste it in Layerly: Plugins, Plane, Connect.",
+      "create": "Create key",
+      "replace": {
+        "title": "Create a new key?",
+        "content": "The old key stops at once. Layerly cannot reach Plane until you paste the new key there.",
+        "confirm": "Create new key"
+      },
+      "turn_off": {
+        "title": "Turn off Layerly?",
+        "content": "The key stops at once and cannot be used again. Nobody can add or remove Layerly links until you create a new key and connect Layerly again. Links on tasks stay.",
+        "confirm": "Turn off",
+        "hint": "Turn off stops the key at once. The links on the tasks stay and still open Layerly."
+      },
+      "disabled": "Layerly is off.",
+      "new_key": {
+        "title": "Key created",
+        "description": "Copy this key and paste it in Layerly. You can't see it again after you close this window.",
+        "copy": "Copy key",
+        "copied": "Key copied.",
+        "never_expires": "Never expires"
+      }
     }
   },
   "work_item_timeline": {
@@ -658,5 +692,11 @@
       "no_commit": "no commit",
       "timed_out": "timed out"
     }
+  },
+  "layerly": {
+    "copy": "Copy short link",
+    "open": "Open in Layerly",
+    "kind_scene": "Scene",
+    "kind_psd": "PSD"
   }
 }

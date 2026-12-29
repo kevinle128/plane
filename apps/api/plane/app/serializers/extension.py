@@ -15,6 +15,7 @@ from rest_framework import serializers
 # Module imports
 from plane.db.models import (
     WorkItemAutoStateChange,
+    WorkItemLayerlyLink,
     WorkItemOcrEvent,
     WorkItemOcrRun,
     WorkItemOcrStep,
@@ -154,12 +155,35 @@ class OcrExtensionSerializer(GitEventHubExtensionSerializer):
         read_only_fields = fields
 
 
+class LayerlyExtensionSerializer(serializers.ModelSerializer):
+    """The Layerly key: only its state. The hash in ``config`` stays on the server."""
+
+    enabled_by = serializers.SerializerMethodField()
+
+    class Meta:
+        model = WorkspaceExtension
+        fields = ["kind", "status", "enabled_by", "enabled_at"]
+        read_only_fields = fields
+
+    def get_enabled_by(self, instance):
+        return _user_card(instance.enabled_by)
+
+
+class WorkItemLayerlyLinkSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = WorkItemLayerlyLink
+        fields = ["id", "url", "name", "kind"]
+        read_only_fields = fields
+
+
 def serialize_extension(instance):
     """The serializer that fits the kind of the extension row."""
     if instance.kind == WorkspaceExtensionKind.GIT_EVENT_HUB:
         return GitEventHubExtensionSerializer(instance).data
     if instance.kind == WorkspaceExtensionKind.OCR:
         return OcrExtensionSerializer(instance).data
+    if instance.kind == WorkspaceExtensionKind.LAYERLY:
+        return LayerlyExtensionSerializer(instance).data
     return ExtensionSerializer(instance).data
 
 

@@ -557,6 +557,40 @@
       "admin_key_required": "Enter the System Admin API key.",
       "invalid_request": "The request is not valid.",
       "generic": "Something went wrong. Try again."
+    },
+    "layerly": {
+      "name": "Layerly",
+      "blurb": "Vincule escenas y archivos PSD de Layerly con tareas y ábralos desde la tarea.",
+      "description": "Layerly usa una clave para este espacio de trabajo para vincular escenas y archivos PSD con tareas.",
+      "active": "Activo",
+      "meta": {
+        "created_by": "Clave creada por",
+        "status": "Estado"
+      },
+      "api_key": "Clave de API",
+      "read_only": "Solo los administradores del espacio de trabajo pueden cambiar las integraciones.",
+      "has_key": "Plane no guarda ninguna copia de la clave, por lo que no puede mostrarla de nuevo. Si pierde la clave, cree una nueva. La clave anterior deja de funcionar de inmediato.",
+      "no_key": "No hay ninguna clave. Cree una y péguela en Layerly: Plugins, Plane, Connect.",
+      "create": "Crear clave",
+      "replace": {
+        "title": "¿Crear una clave nueva?",
+        "content": "La clave anterior deja de funcionar de inmediato. Layerly no puede acceder a Plane hasta que pegue allí la clave nueva.",
+        "confirm": "Crear clave nueva"
+      },
+      "turn_off": {
+        "title": "¿Desactivar Layerly?",
+        "content": "La clave deja de funcionar de inmediato y no puede volver a usarse. Nadie puede añadir ni quitar enlaces de Layerly hasta que cree una clave nueva y conecte Layerly otra vez. Los enlaces de las tareas se conservan.",
+        "confirm": "Desactivar",
+        "hint": "Al desactivar, la clave deja de funcionar de inmediato. Los enlaces de las tareas se conservan y siguen abriendo Layerly."
+      },
+      "disabled": "Layerly está desactivado.",
+      "new_key": {
+        "title": "Clave creada",
+        "description": "Copie esta clave y péguela en Layerly. No podrá volver a verla después de cerrar esta ventana.",
+        "copy": "Copiar clave",
+        "copied": "Clave copiada.",
+        "never_expires": "No caduca"
+      }
     }
   },
   "work_item_timeline": {
@@ -658,5 +692,11 @@
       "no_commit": "no commit",
       "timed_out": "timed out"
     }
+  },
+  "layerly": {
+    "copy": "Copiar enlace corto",
+    "open": "Abrir en Layerly",
+    "kind_scene": "Escena",
+    "kind_psd": "PSD"
   }
 }

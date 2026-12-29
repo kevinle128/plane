@@ -31,6 +31,9 @@ export const ocrKey = (workspaceSlug: string) => `WORKSPACE_EXTENSION_OCR_${work
 /** SWR key of the OCR recent deliveries. */
 export const ocrDeliveriesKey = (workspaceSlug: string) => `WORKSPACE_EXTENSION_OCR_DELIVERIES_${workspaceSlug}`;
 
+/** SWR key of the Layerly extension detail. It never holds the key itself. */
+export const layerlyKey = (workspaceSlug: string) => `WORKSPACE_EXTENSION_LAYERLY_${workspaceSlug}`;
+
 /** Toggle `value` in `selected`, keeping the order of `order`. */
 export function toggled<T>(selected: T[], value: T, checked: boolean, order: readonly T[]): T[] {
   const next = new Set(selected);

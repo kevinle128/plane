@@ -10,6 +10,7 @@ import Link from "next/link";
 import { mutate as mutateGlobal } from "swr";
 import { Switch } from "@makeplane/propel/components/switch";
 import { AgentOutline, ServerOutline, WebhooksOutline } from "@makeplane/propel/icons";
+import { LayerlyLogo } from "@plane/blocks/layerly";
 import { setToast } from "@plane/blocks/toast";
 import { useTranslation } from "@plane/i18n";
 import type { TExtensionList, TWorkspaceExtensionKind } from "@plane/types";
@@ -21,9 +22,11 @@ import {
   extensionErrorMessage,
   ExtensionsLoadError,
   gitEventHubKey,
+  layerlyKey,
   ocrKey,
   useWorkspaceExtensions,
 } from "./extension-meta";
+import { LayerlyTurnOffDialog } from "./layerly-dialogs";
 
 type Props = { workspaceSlug: string; canEdit: boolean };
 
@@ -36,6 +39,10 @@ type TExtensionRowConfig = {
   i18nPrefix: string;
   disable: (workspaceSlug: string) => Promise<{ remote_errors: string[] }>;
   detailKey: (workspaceSlug: string) => string;
+  /** Translation key of the word for "on", when the extension has no webhook. */
+  onStatusKey?: string;
+  /** The question before the switch turns the extension off. */
+  DisableDialog?: typeof LayerlyTurnOffDialog;
 };
 
 const EXTENSION_ROWS: TExtensionRowConfig[] = [
@@ -63,6 +70,17 @@ const EXTENSION_ROWS: TExtensionRowConfig[] = [
     disable: (workspaceSlug) => extensionService.disableOcr(workspaceSlug),
     detailKey: ocrKey,
   },
+  {
+    kind: "layerly",
+    path: "layerly",
+    icon: LayerlyLogo,
+    i18nPrefix: "extensions.layerly",
+    // Plane registers nothing in Layerly, so no remote step can fail.
+    disable: (workspaceSlug) => extensionService.turnOffLayerly(workspaceSlug).then(() => ({ remote_errors: [] })),
+    detailKey: layerlyKey,
+    onStatusKey: "extensions.layerly.active",
+    DisableDialog: LayerlyTurnOffDialog,
+  },
 ];
 
 type RowProps = {
@@ -81,11 +99,12 @@ const ExtensionRow = observer(function ExtensionRow({ config, workspaceSlug, can
   const { t } = useTranslation();
   const router = useAppRouter();
   const [isDisabling, setIsDisabling] = useState(false);
+  const [isAsking, setIsAsking] = useState(false);
   const nameId = useId();
   const extension = data?.extensions.find((item) => item.kind === config.kind);
   const isRegistered = extension?.status === "registered";
   const detailHref = `/${workspaceSlug}/settings/integrations/${config.path}`;
-  const Icon = config.icon;
+  const { icon: Icon, DisableDialog } = config;
 
   const disable = async () => {
     setIsDisabling(true);
@@ -100,6 +119,7 @@ const ExtensionRow = observer(function ExtensionRow({ config, workspaceSlug, can
     } catch (failure) {
       setToast({ type: "error", title: extensionErrorMessage(t, failure) });
     } finally {
+      setIsAsking(false);
       setIsDisabling(false);
     }
   };
@@ -107,6 +127,10 @@ const ExtensionRow = observer(function ExtensionRow({ config, workspaceSlug, can
   const onToggle = (checked: boolean) => {
     if (checked) {
       router.push(detailHref);
+      return;
+    }
+    if (DisableDialog) {
+      setIsAsking(true);
       return;
     }
     void disable();
@@ -122,7 +146,7 @@ const ExtensionRow = observer(function ExtensionRow({ config, workspaceSlug, can
           {t(`${config.i18nPrefix}.name`)}
           {data !== undefined && (
             <span className={cn("text-caption-sm-medium", isRegistered ? "text-success-primary" : "text-tertiary")}>
-              {isRegistered ? t("extensions.status.registered") : t("extensions.status.disabled")}
+              {isRegistered ? t(config.onStatusKey ?? "extensions.status.registered") : t("extensions.status.disabled")}
             </span>
           )}
         </span>
@@ -141,6 +165,14 @@ const ExtensionRow = observer(function ExtensionRow({ config, workspaceSlug, can
           onCheckedChange={onToggle}
         />
       </span>
+      {DisableDialog && (
+        <DisableDialog
+          isOpen={isAsking}
+          isSubmitting={isDisabling}
+          onClose={() => setIsAsking(false)}
+          onConfirm={() => void disable()}
+        />
+      )}
     </li>
   );
 });

@@ -31,6 +31,7 @@
     "./empty-state": "./dist/empty-state/index.js",
     "./entity-detail": "./dist/entity-detail/index.js",
     "./icons": "./dist/icons/index.js",
+    "./layerly": "./dist/layerly/index.js",
     "./layout": "./dist/layout/index.js",
     "./pill-button": "./dist/pill-button/index.js",
     "./portal": "./dist/portal/index.js",

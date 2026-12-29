@@ -557,6 +557,40 @@
       "admin_key_required": "Enter the System Admin API key.",
       "invalid_request": "The request is not valid.",
       "generic": "Something went wrong. Try again."
+    },
+    "layerly": {
+      "name": "Layerly",
+      "blurb": "将 Layerly 场景和 PSD 文件关联到任务，并从任务中打开它们。",
+      "description": "Layerly 使用此工作区的一个密钥将场景和 PSD 文件关联到任务。",
+      "active": "启用中",
+      "meta": {
+        "created_by": "密钥创建者",
+        "status": "状态"
+      },
+      "api_key": "API 密钥",
+      "read_only": "只有工作区管理员可以更改集成。",
+      "has_key": "Plane 不保存密钥副本，因此无法再次显示。如果密钥丢失，请创建新密钥。旧密钥会立即失效。",
+      "no_key": "还没有密钥。请创建一个，然后粘贴到 Layerly 的 Plugins、Plane、Connect 中。",
+      "create": "创建密钥",
+      "replace": {
+        "title": "创建新密钥？",
+        "content": "旧密钥会立即失效。在您将新密钥粘贴到 Layerly 之前，它无法访问 Plane。",
+        "confirm": "创建新密钥"
+      },
+      "turn_off": {
+        "title": "关闭 Layerly？",
+        "content": "密钥会立即失效且无法再次使用。在您创建新密钥并重新连接 Layerly 之前，任何人都无法添加或移除 Layerly 链接。任务上的链接会保留。",
+        "confirm": "关闭",
+        "hint": "关闭后密钥立即失效。任务上的链接会保留，仍可打开 Layerly。"
+      },
+      "disabled": "Layerly 已关闭。",
+      "new_key": {
+        "title": "密钥已创建",
+        "description": "复制此密钥并粘贴到 Layerly。关闭此窗口后将无法再次查看。",
+        "copy": "复制密钥",
+        "copied": "密钥已复制。",
+        "never_expires": "永不过期"
+      }
     }
   },
   "work_item_timeline": {
@@ -658,5 +692,11 @@
       "no_commit": "no commit",
       "timed_out": "timed out"
     }
+  },
+  "layerly": {
+    "copy": "复制短链接",
+    "open": "在 Layerly 中打开",
+    "kind_scene": "场景",
+    "kind_psd": "PSD"
   }
 }

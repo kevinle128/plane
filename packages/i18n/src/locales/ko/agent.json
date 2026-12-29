@@ -557,6 +557,40 @@
       "admin_key_required": "Enter the System Admin API key.",
       "invalid_request": "The request is not valid.",
       "generic": "Something went wrong. Try again."
+    },
+    "layerly": {
+      "name": "Layerly",
+      "blurb": "Layerly 장면과 PSD 파일을 작업에 연결하고 작업에서 여세요.",
+      "description": "Layerly는 이 워크스페이스의 키 하나를 사용해 장면과 PSD 파일을 작업에 연결합니다.",
+      "active": "활성",
+      "meta": {
+        "created_by": "키 생성자",
+        "status": "상태"
+      },
+      "api_key": "API 키",
+      "read_only": "워크스페이스 관리자만 연동을 변경할 수 있습니다.",
+      "has_key": "Plane은 키의 사본을 보관하지 않으므로 다시 보여줄 수 없습니다. 키를 잃어버리면 새 키를 만드세요. 이전 키는 즉시 중지됩니다.",
+      "no_key": "키가 없습니다. 키를 만든 다음 Layerly의 Plugins, Plane, Connect에 붙여넣으세요.",
+      "create": "키 만들기",
+      "replace": {
+        "title": "새 키를 만들까요?",
+        "content": "이전 키는 즉시 중지됩니다. 새 키를 붙여넣기 전까지 Layerly는 Plane에 접근할 수 없습니다.",
+        "confirm": "새 키 만들기"
+      },
+      "turn_off": {
+        "title": "Layerly를 끌까요?",
+        "content": "키는 즉시 중지되며 다시 사용할 수 없습니다. 새 키를 만들고 Layerly를 다시 연결할 때까지 아무도 Layerly 링크를 추가하거나 삭제할 수 없습니다. 작업의 링크는 유지됩니다.",
+        "confirm": "끄기",
+        "hint": "끄면 키가 즉시 중지됩니다. 작업의 링크는 유지되며 계속 Layerly를 엽니다."
+      },
+      "disabled": "Layerly가 꺼졌습니다.",
+      "new_key": {
+        "title": "키가 생성됨",
+        "description": "이 키를 복사해 Layerly에 붙여넣으세요. 이 창을 닫으면 다시 볼 수 없습니다.",
+        "copy": "키 복사",
+        "copied": "키가 복사되었습니다.",
+        "never_expires": "만료되지 않음"
+      }
     }
   },
   "work_item_timeline": {
@@ -658,5 +692,11 @@
       "no_commit": "no commit",
       "timed_out": "timed out"
     }
+  },
+  "layerly": {
+    "copy": "짧은 링크 복사",
+    "open": "Layerly에서 열기",
+    "kind_scene": "장면",
+    "kind_psd": "PSD"
   }
 }

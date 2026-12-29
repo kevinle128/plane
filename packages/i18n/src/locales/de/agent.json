@@ -557,6 +557,40 @@
       "admin_key_required": "Enter the System Admin API key.",
       "invalid_request": "The request is not valid.",
       "generic": "Something went wrong. Try again."
+    },
+    "layerly": {
+      "name": "Layerly",
+      "blurb": "Verknüpfen Sie Layerly-Szenen und PSD-Dateien mit Aufgaben und öffnen Sie sie aus der Aufgabe.",
+      "description": "Layerly verwendet einen Schlüssel für diesen Arbeitsbereich, um Szenen und PSD-Dateien mit Aufgaben zu verknüpfen.",
+      "active": "Aktiv",
+      "meta": {
+        "created_by": "Schlüssel erstellt von",
+        "status": "Status"
+      },
+      "api_key": "API-Schlüssel",
+      "read_only": "Nur Administratoren des Arbeitsbereichs können Integrationen ändern.",
+      "has_key": "Plane bewahrt keine Kopie des Schlüssels auf und kann ihn daher nicht erneut anzeigen. Wenn der Schlüssel verloren geht, erstellen Sie einen neuen. Der alte Schlüssel wird dann sofort ungültig.",
+      "no_key": "Es gibt keinen Schlüssel. Erstellen Sie einen und fügen Sie ihn in Layerly ein: Plugins, Plane, Connect.",
+      "create": "Schlüssel erstellen",
+      "replace": {
+        "title": "Neuen Schlüssel erstellen?",
+        "content": "Der alte Schlüssel wird sofort ungültig. Layerly kann Plane erst wieder erreichen, wenn Sie dort den neuen Schlüssel einfügen.",
+        "confirm": "Neuen Schlüssel erstellen"
+      },
+      "turn_off": {
+        "title": "Layerly ausschalten?",
+        "content": "Der Schlüssel wird sofort ungültig und kann nicht wieder verwendet werden. Niemand kann Layerly-Links hinzufügen oder entfernen, bis Sie einen neuen Schlüssel erstellen und Layerly erneut verbinden. Links an Aufgaben bleiben erhalten.",
+        "confirm": "Ausschalten",
+        "hint": "Beim Ausschalten wird der Schlüssel sofort ungültig. Die Links an den Aufgaben bleiben erhalten und öffnen weiterhin Layerly."
+      },
+      "disabled": "Layerly ist ausgeschaltet.",
+      "new_key": {
+        "title": "Schlüssel erstellt",
+        "description": "Kopieren Sie diesen Schlüssel und fügen Sie ihn in Layerly ein. Nach dem Schließen dieses Fensters können Sie ihn nicht mehr sehen.",
+        "copy": "Schlüssel kopieren",
+        "copied": "Schlüssel kopiert.",
+        "never_expires": "Läuft nie ab"
+      }
     }
   },
   "work_item_timeline": {
@@ -658,5 +692,11 @@
       "no_commit": "no commit",
       "timed_out": "timed out"
     }
+  },
+  "layerly": {
+    "copy": "Kurzlink kopieren",
+    "open": "In Layerly öffnen",
+    "kind_scene": "Szene",
+    "kind_psd": "PSD"
   }
 }

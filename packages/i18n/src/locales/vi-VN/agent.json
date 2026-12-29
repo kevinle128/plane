@@ -557,6 +557,40 @@
       "admin_key_required": "Enter the System Admin API key.",
       "invalid_request": "The request is not valid.",
       "generic": "Something went wrong. Try again."
+    },
+    "layerly": {
+      "name": "Layerly",
+      "blurb": "Liên kết cảnh và tệp PSD của Layerly với công việc, và mở chúng từ công việc.",
+      "description": "Layerly dùng một khóa cho không gian làm việc này để liên kết cảnh và tệp PSD với công việc.",
+      "active": "Đang bật",
+      "meta": {
+        "created_by": "Người tạo khóa",
+        "status": "Trạng thái"
+      },
+      "api_key": "Khóa API",
+      "read_only": "Chỉ quản trị viên không gian làm việc mới được thay đổi tích hợp.",
+      "has_key": "Plane không lưu bản sao của khóa nên không thể hiện lại. Nếu mất khóa, hãy tạo khóa mới. Khóa cũ sẽ ngừng ngay.",
+      "no_key": "Chưa có khóa. Hãy tạo một khóa rồi dán vào Layerly: Plugins, Plane, Connect.",
+      "create": "Tạo khóa",
+      "replace": {
+        "title": "Tạo khóa mới?",
+        "content": "Khóa cũ ngừng ngay. Layerly không truy cập được Plane cho đến khi bạn dán khóa mới vào đó.",
+        "confirm": "Tạo khóa mới"
+      },
+      "turn_off": {
+        "title": "Tắt Layerly?",
+        "content": "Khóa ngừng ngay và không dùng lại được. Không ai thêm hoặc gỡ được liên kết Layerly cho đến khi bạn tạo khóa mới và kết nối lại Layerly. Các liên kết trên công việc vẫn còn.",
+        "confirm": "Tắt",
+        "hint": "Tắt sẽ làm khóa ngừng ngay. Các liên kết trên công việc vẫn còn và vẫn mở được Layerly."
+      },
+      "disabled": "Đã tắt Layerly.",
+      "new_key": {
+        "title": "Đã tạo khóa",
+        "description": "Sao chép khóa này và dán vào Layerly. Bạn sẽ không xem lại được sau khi đóng cửa sổ này.",
+        "copy": "Sao chép khóa",
+        "copied": "Đã sao chép khóa.",
+        "never_expires": "Không hết hạn"
+      }
     }
   },
   "work_item_timeline": {
@@ -658,5 +692,11 @@
       "no_commit": "no commit",
       "timed_out": "timed out"
     }
+  },
+  "layerly": {
+    "copy": "Sao chép liên kết ngắn",
+    "open": "Mở trong Layerly",
+    "kind_scene": "Cảnh",
+    "kind_psd": "PSD"
   }
 }

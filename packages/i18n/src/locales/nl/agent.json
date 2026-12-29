@@ -557,6 +557,40 @@
       "admin_key_required": "Enter the System Admin API key.",
       "invalid_request": "The request is not valid.",
       "generic": "Something went wrong. Try again."
+    },
+    "layerly": {
+      "name": "Layerly",
+      "blurb": "Koppel Layerly-scènes en PSD-bestanden aan taken en open ze vanuit de taak.",
+      "description": "Layerly gebruikt één sleutel voor deze werkruimte om scènes en PSD-bestanden aan taken te koppelen.",
+      "active": "Actief",
+      "meta": {
+        "created_by": "Sleutel gemaakt door",
+        "status": "Status"
+      },
+      "api_key": "API-sleutel",
+      "read_only": "Alleen beheerders van de werkruimte kunnen integraties wijzigen.",
+      "has_key": "Plane bewaart geen kopie van de sleutel en kan die dus niet opnieuw tonen. Maak een nieuwe als de sleutel kwijt is. De oude sleutel stopt dan meteen.",
+      "no_key": "Er is geen sleutel. Maak er een en plak die in Layerly: Plugins, Plane, Connect.",
+      "create": "Sleutel maken",
+      "replace": {
+        "title": "Nieuwe sleutel maken?",
+        "content": "De oude sleutel stopt meteen. Layerly kan Plane pas weer bereiken als je daar de nieuwe sleutel plakt.",
+        "confirm": "Nieuwe sleutel maken"
+      },
+      "turn_off": {
+        "title": "Layerly uitschakelen?",
+        "content": "De sleutel stopt meteen en kan niet opnieuw worden gebruikt. Niemand kan Layerly-links toevoegen of verwijderen totdat je een nieuwe sleutel maakt en Layerly opnieuw verbindt. Links bij taken blijven staan.",
+        "confirm": "Uitschakelen",
+        "hint": "Uitschakelen stopt de sleutel meteen. De links bij de taken blijven staan en openen nog steeds Layerly."
+      },
+      "disabled": "Layerly staat uit.",
+      "new_key": {
+        "title": "Sleutel gemaakt",
+        "description": "Kopieer deze sleutel en plak hem in Layerly. Nadat je dit venster sluit, kun je hem niet meer zien.",
+        "copy": "Sleutel kopiëren",
+        "copied": "Sleutel gekopieerd.",
+        "never_expires": "Verloopt nooit"
+      }
     }
   },
   "work_item_timeline": {
@@ -658,5 +692,11 @@
       "no_commit": "no commit",
       "timed_out": "timed out"
     }
+  },
+  "layerly": {
+    "copy": "Korte link kopiëren",
+    "open": "Openen in Layerly",
+    "kind_scene": "Scène",
+    "kind_psd": "PSD"
   }
 }
