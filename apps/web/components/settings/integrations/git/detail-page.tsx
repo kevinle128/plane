@@ -13,7 +13,12 @@ import { AnchorButton } from "@makeplane/propel/components/anchor-button";
 import { ArrowNarrowLeftOutline } from "@makeplane/propel/icons";
 import { getTokenExpiryWarning } from "@plane/blocks/agent-run";
 import { useTranslation } from "@plane/i18n";
-import type { TAgentGitConnection, TAgentGitDisconnectResult, TAgentGitProvider } from "@plane/types";
+import type {
+  TAgentGitConnection,
+  TAgentGitDisconnectResult,
+  TAgentGitProvider,
+  TAgentGitlabConnectResult,
+} from "@plane/types";
 import { getFileURL, renderFormattedDate } from "@plane/utils";
 import { SettingsHeading } from "@/components/settings/heading";
 import { useAgentGit } from "@/hooks/store/use-agent-git";
@@ -174,6 +179,8 @@ export const GitProviderDetailPage = observer(function GitProviderDetailPage(pro
   const { t } = useTranslation();
   const { fetchConnections, getConnection } = useAgentGit();
   const [disconnectResult, setDisconnectResult] = useState<TAgentGitDisconnectResult | null>(null);
+  // Kept here: the connect form goes away as soon as the connection is made.
+  const [detachedGroups, setDetachedGroups] = useState<string[]>([]);
   const { data, isLoading, error, mutate } = useSWR(agentGitConnectionsKey(workspaceSlug), () =>
     fetchConnections(workspaceSlug)
   );
@@ -187,12 +194,21 @@ export const GitProviderDetailPage = observer(function GitProviderDetailPage(pro
       ? t("agent_git.github.reconnect.connected_admin_lost")
       : t("agent_git.connection.reconnect_generic", { provider: agentGitProviderLabel(provider) });
 
+  const handleDisconnected = (result: TAgentGitDisconnectResult) => {
+    setDetachedGroups([]);
+    setDisconnectResult(result);
+  };
+  const handleConnected = (result: TAgentGitlabConnectResult) => {
+    setDisconnectResult(null);
+    setDetachedGroups(result.detached_groups);
+  };
+
   const disconnectAction = (
     <GitDisconnectAction
       workspaceSlug={workspaceSlug}
       provider={provider}
       confirmContentKey={DISCONNECT_CONFIRM_KEYS[provider]}
-      onDisconnected={setDisconnectResult}
+      onDisconnected={handleDisconnected}
     />
   );
 
@@ -207,6 +223,14 @@ export const GitProviderDetailPage = observer(function GitProviderDetailPage(pro
       </Link>
       <SettingsHeading title={agentGitProviderLabel(provider)} description={t(DESCRIPTION_KEYS[provider])} />
       {disconnectResult && <DisconnectResultNotice result={disconnectResult} />}
+      {detachedGroups.length > 0 && (
+        <div
+          role="status"
+          className="rounded-md border border-subtle bg-layer-1 px-3 py-2 text-caption-sm-regular text-secondary"
+        >
+          {t("agent_git.accounts.gitlab_detached", { names: detachedGroups.join(", ") })}
+        </div>
+      )}
       {needsReconnect && (
         <div
           role="alert"
@@ -229,7 +253,7 @@ export const GitProviderDetailPage = observer(function GitProviderDetailPage(pro
         <GithubSetupCard workspaceSlug={workspaceSlug} canEdit={canEdit} />
       )}
       {isReady && !isConnected && provider === "gitlab" && (
-        <GitlabSetupCard workspaceSlug={workspaceSlug} canEdit={canEdit} />
+        <GitlabSetupCard workspaceSlug={workspaceSlug} canEdit={canEdit} onConnected={handleConnected} />
       )}
     </div>
   );

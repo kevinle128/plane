@@ -151,16 +151,50 @@ class TestGitlabDisconnect:
         assert (connection.status, connection.last_error) == ("connected", "")
 
     @pytest.mark.django_db
-    def test_gitlab_group_cannot_be_removed_on_its_own(self, session_client, workspace, fake_http, mock_celery):
+    def test_gitlab_group_can_be_removed_on_its_own(self, session_client, workspace, fake_http, mock_celery):
         connection = connected(session_client, workspace, fake_http)
         group = AgentGitAccount.objects.get(connection=connection)
 
         response = session_client.delete(accounts_url(workspace.slug, provider="gitlab", account_id=group.id))
 
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert response.data["error"] == "account_remove_not_supported"
+        assert response.status_code == status.HTTP_200_OK, response.data
         group.refresh_from_db()
-        assert group.state == "attached"
+        assert group.state == "detached"
+        connection.refresh_from_db()
+        assert connection.status == "connected"
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize("removed", [False, True], ids=["attached", "removed"])
+    def test_revoke_link_opens_the_group_of_the_token(self, removed, session_client, workspace, fake_http, mock_celery):
+        connection = connected(session_client, workspace, fake_http)
+        if removed:
+            AgentGitAccount.objects.filter(connection=connection).update(state="detached")
+        AgentGitAccount.objects.create(
+            connection=connection,
+            workspace=workspace,
+            provider="gitlab",
+            external_id="20",
+            login="aaa",
+            account_type="Group",
+            state="attached",
+        )
+
+        response = session_client.delete(gitlab_connection_url(workspace.slug))
+
+        assert response.data["revoke_url"] == "https://git.example.com/groups/platform/-/settings/access_tokens"
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize("login", ["kevin", "group_20_bot_0123456789abcdef"], ids=["person", "unknown-group"])
+    def test_revoke_link_is_empty_when_no_known_group_lists_the_token(
+        self, login, session_client, workspace, fake_http, mock_celery
+    ):
+        connection = connected(session_client, workspace, fake_http)
+        AgentGitConnection.objects.filter(pk=connection.pk).update(account_login=login)
+
+        response = session_client.delete(gitlab_connection_url(workspace.slug))
+
+        assert response.status_code == status.HTTP_200_OK, response.data
+        assert response.data["revoke_url"] == ""
 
     @pytest.mark.django_db
     def test_member_cannot_disconnect(self, session_client, member_client, workspace, fake_http, mock_celery):

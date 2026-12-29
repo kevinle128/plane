@@ -126,7 +126,7 @@ class AgentGitConnectionEndpoint(BaseAPIView):
             return Response({"error": "invalid_request", "provider": provider}, status=status.HTTP_400_BAD_REQUEST)
         workspace = Workspace.objects.get(slug=slug)
         try:
-            connection = gitlab_connection.connect(
+            connection, detached_groups = gitlab_connection.connect(
                 workspace,
                 request.user,
                 base_url=fields["base_url"],
@@ -137,7 +137,9 @@ class AgentGitConnectionEndpoint(BaseAPIView):
             )
         except ProviderError as error:
             return provider_error_response(error)
-        return Response(AgentGitConnectionSerializer(connection).data, status=status.HTTP_201_CREATED)
+        data = AgentGitConnectionSerializer(connection).data
+        data["detached_groups"] = detached_groups
+        return Response(data, status=status.HTTP_201_CREATED)
 
     @allow_permission([ROLE.ADMIN], level="WORKSPACE")
     def delete(self, request, slug, provider):
@@ -166,6 +168,21 @@ class AgentGitAccountsEndpoint(BaseAPIView):
         accounts = AgentGitAccount.objects.filter(workspace__slug=slug, provider=provider)
         return Response(AgentGitAccountSerializer(accounts, many=True).data, status=status.HTTP_200_OK)
 
+    @allow_permission([ROLE.ADMIN], level="WORKSPACE")
+    def post(self, request, slug, provider):
+        """Attach one more GitLab group by its path (GitHub accounts come from the installation sync)."""
+        if require_provider(provider) != AgentGitProvider.GITLAB:
+            raise Http404
+        group_path = request.data.get("group_path")
+        if not isinstance(group_path, str):
+            return Response({"error": "invalid_request", "provider": provider}, status=status.HTTP_400_BAD_REQUEST)
+        workspace = Workspace.objects.get(slug=slug)
+        try:
+            account = gitlab_connection.add_group(workspace, request.user, group_path)
+        except ProviderError as error:
+            return provider_error_response(error)
+        return Response(AgentGitAccountSerializer(account).data, status=status.HTTP_201_CREATED)
+
 
 class AgentGithubAccountsSyncEndpoint(BaseAPIView):
     @allow_permission([ROLE.ADMIN], level="WORKSPACE")
@@ -189,9 +206,9 @@ class AgentGitAccountAttachEndpoint(BaseAPIView):
     def post(self, request, slug, provider, pk):
         """Attach one GitHub installation to the workspace.
 
-        A GitLab connection has one group per token, chosen on connect, so a
-        GitLab group is never attached here: an old group attached with a new
-        token would read that group with a token that was not made for it.
+        A GitLab group is never attached here, only by its path (on connect or
+        through the accounts endpoint), because both check the group with the
+        stored token. An ID alone would attach a group that the token never passed.
         """
         require_provider(provider)
         if provider != AgentGitProvider.GITHUB:
@@ -212,17 +229,13 @@ class AgentGitAccountAttachEndpoint(BaseAPIView):
 class AgentGitAccountDetailEndpoint(BaseAPIView):
     @allow_permission([ROLE.ADMIN], level="WORKSPACE")
     def delete(self, request, slug, provider, pk):
-        """Remove one GitHub installation from Plane (a Plane-side detach).
+        """Remove one GitHub installation or GitLab group from Plane (a Plane-side detach).
 
         Uninstalling at GitHub needs the App private key, which Plane does not
-        hold, so the response links to the GitHub installation settings.
+        hold, so the GitHub response links to the installation settings. A GitLab
+        group needs no change in GitLab, so its ``settings_url`` is empty.
         """
         require_provider(provider)
-        if provider != AgentGitProvider.GITHUB:
-            return Response(
-                {"error": "account_remove_not_supported", "provider": provider, "detail": "disconnect"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
         account = AgentGitAccount.objects.get(pk=pk, workspace__slug=slug, provider=provider)
         try:
             with transaction.atomic():
@@ -237,7 +250,9 @@ class AgentGitAccountDetailEndpoint(BaseAPIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
         data = AgentGitAccountSerializer(account).data
-        data["settings_url"] = github_connection.installation_settings_url(account)
+        data["settings_url"] = (
+            github_connection.installation_settings_url(account) if provider == AgentGitProvider.GITHUB else ""
+        )
         return Response(data, status=status.HTTP_200_OK)
 
 
@@ -252,6 +267,8 @@ class AgentGitRepositoriesEndpoint(BaseAPIView):
 
     The cursor is ``<account id>:<provider cursor>``. Attached accounts are read in a fixed order:
     the next cursor stays on the same account while it has more pages, then moves to the next one.
+    A GitLab group with no match, or one that the token lost, is passed over in the same request
+    when another account follows.
     """
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER], level="WORKSPACE")
@@ -295,15 +312,25 @@ class AgentGitRepositoriesEndpoint(BaseAPIView):
 
         infos, next_cursor, account = [], None, None
         if accounts:
-            account = accounts[position]
             search = (request.query_params.get("search") or "").strip()
-            try:
-                deadline = http.new_deadline(LIVE_SEARCH_BUDGET_SECONDS)
-                page = client_for(account, deadline).search_repositories(
-                    account, search, provider_cursor or None, deadline=deadline
-                )
-            except ProviderError as error:
-                return provider_error_response(error)
+            deadline = http.new_deadline(LIVE_SEARCH_BUDGET_SECONDS)
+            while True:
+                account = accounts[position]
+                # An empty or lost GitLab group would otherwise hide the groups after it.
+                can_skip = account.provider == AgentGitProvider.GITLAB and position + 1 < len(accounts)
+                try:
+                    page = client_for(account, deadline).search_repositories(
+                        account, search, provider_cursor or None, deadline=deadline
+                    )
+                except ProviderError as error:
+                    lost = error.code == "gitlab_unexpected_response" and error.detail in ("HTTP 403", "HTTP 404")
+                    if not (can_skip and lost):
+                        return provider_error_response(error)
+                    logger.warning("repository search skipped account %s: %s", account.id, error.detail)
+                else:
+                    if not can_skip or page.repositories or page.next_cursor:
+                        break
+                position, provider_cursor = position + 1, None
             infos = page.repositories[:LIVE_SEARCH_PAGE_SIZE]
             if page.next_cursor:
                 next_cursor = f"{account.id}:{page.next_cursor}"

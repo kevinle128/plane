@@ -50,6 +50,12 @@ export type TAgentGitDisconnectResult = TAgentGitConnection & {
   revoke_url: string;
 };
 
+/** Result of a GitLab connect. */
+export type TAgentGitlabConnectResult = TAgentGitConnection & {
+  /** Paths of the groups that this connect removed because the new token cannot use them. */
+  detached_groups: string[];
+};
+
 export type TAgentGitAccountState = "candidate" | "attached" | "detached";
 
 /** A GitHub installation or a GitLab group. */
@@ -66,9 +72,9 @@ export type TAgentGitAccount = {
   removed_at: string | null;
 };
 
-/** Result of removing a GitHub installation from Plane. */
+/** Result of removing a GitHub installation or a GitLab group from Plane. */
 export type TAgentGitAccountRemoval = TAgentGitAccount & {
-  /** GitHub page where an admin can uninstall the App installation. */
+  /** GitHub page where an admin can uninstall the App installation; empty for GitLab. */
   settings_url: string;
 };
 
