@@ -313,6 +313,10 @@ export const coreRoutes: RouteConfigEntry[] = [
             "./(all)/[workspaceSlug]/(settings)/settings/(workspace)/integrations/ocr/page.tsx"
           ),
           route(
+            ":workspaceSlug/settings/integrations/layerly",
+            "./(all)/[workspaceSlug]/(settings)/settings/(workspace)/integrations/layerly/page.tsx"
+          ),
+          route(
             ":workspaceSlug/settings/integrations/:harness",
             "./(all)/[workspaceSlug]/(settings)/settings/(workspace)/integrations/[harness]/page.tsx"
           ),

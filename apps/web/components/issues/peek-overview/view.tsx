@@ -24,6 +24,7 @@ import usePeekOverviewOutsideClickDetector from "@/hooks/use-peek-overview-outsi
 // local imports
 import type { TIssueOperations } from "../issue-detail";
 import { IssueActivity } from "../issue-detail/issue-activity";
+import { IssueLayerlyLinks } from "../issue-detail/layerly-links";
 import { IssueDetailWidgets } from "../issue-detail-widgets";
 import { IssuePeekOverviewError } from "./error";
 import type { TPeekModes } from "./header";
@@ -243,6 +244,8 @@ export const IssueView = observer(function IssueView(props: IIssueView) {
                       disabled={disabled || is_archived}
                     />
 
+                    <IssueLayerlyLinks workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} />
+
                     <IssueActivity
                       workspaceSlug={workspaceSlug}
                       projectId={projectId}
@@ -275,6 +278,8 @@ export const IssueView = observer(function IssueView(props: IIssueView) {
                             issueServiceType={EIssueServiceType.ISSUES}
                           />
                         </div>
+
+                        <IssueLayerlyLinks workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} />
 
                         <IssueActivity
                           workspaceSlug={workspaceSlug}

@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-export type TWorkspaceExtensionKind = "agent_memory" | "git_event_hub" | "ocr";
+export type TWorkspaceExtensionKind = "agent_memory" | "git_event_hub" | "ocr" | "layerly";
 export type TWorkspaceExtensionStatus = "registered" | "disabled";
 
 type TExtensionUser = { id: string; display_name: string; avatar_url: string | null };
@@ -73,8 +73,16 @@ export type TOcrExtension = {
   last_delivery_at: string | null;
 };
 
+/** The Layerly key of a workspace: only its state. The API gives the key once, when it makes it. */
+export type TLayerlyExtension = {
+  kind: "layerly";
+  status: TWorkspaceExtensionStatus;
+  enabled_by: TExtensionUser | null;
+  enabled_at: string | null;
+};
+
 /** One item of the extension list. `kind` tells which shape it has. */
-export type TWorkspaceExtensionItem = TWorkspaceExtension | TGitEventHubExtension | TOcrExtension;
+export type TWorkspaceExtensionItem = TWorkspaceExtension | TGitEventHubExtension | TOcrExtension | TLayerlyExtension;
 
 export type TExtensionList = {
   extensions: TWorkspaceExtensionItem[];
@@ -314,4 +322,12 @@ export type TWorkItemTimeline = {
   merge_requests: TWorkItemMergeRequest[];
   /** OCR sessions show only as steps of these runs, never in `sessions`. */
   ocr_runs: TWorkItemOcrRun[];
+};
+
+/** A scene or PSD file that Layerly linked to a work item. */
+export type TLayerlyLink = {
+  id: string;
+  url: string;
+  name: string;
+  kind: "scene" | "psd";
 };

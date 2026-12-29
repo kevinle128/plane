@@ -34,6 +34,7 @@ import { IssueTitleInput } from "../title-input";
 import { DescriptionOverflow } from "./description-overflow";
 import { IssueDetailMetaRow } from "./detail-meta-row";
 import { IssueActivity } from "./issue-activity";
+import { IssueLayerlyLinks } from "./layerly-links";
 import { IssueParentDetail } from "./parent";
 import { IssueReaction } from "./reactions";
 import type { TIssueOperations } from "./root";
@@ -241,6 +242,8 @@ export const IssueMainContent = observer(function IssueMainContent(props: Props)
           disabled={!isEditable || isArchived}
         />
       )}
+
+      <IssueLayerlyLinks workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} />
 
       <IssueActivity workspaceSlug={workspaceSlug} projectId={projectId} issueId={issueId} disabled={isArchived} />
     </>

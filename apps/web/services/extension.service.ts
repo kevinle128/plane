@@ -12,10 +12,12 @@ import type {
   TAgentMemoryTeamsInput,
   TExtensionError,
   TExtensionList,
+  TLayerlyExtension,
   TGitEventHubDelivery,
   TGitEventHubDisableResult,
   TGitEventHubExtension,
   TGitEventHubSaveInput,
+  TLayerlyLink,
   TOcrDelivery,
   TOcrDisableResult,
   TOcrExtension,
@@ -160,10 +162,46 @@ export class ExtensionService extends APIService {
       });
   }
 
+  /** The Layerly key state, or `null` when no key was ever made. */
+  async getLayerly(workspaceSlug: string): Promise<TLayerlyExtension | null> {
+    return this.get(`${this.base(workspaceSlug)}/layerly/`)
+      .then((response) => response?.data as TLayerlyExtension)
+      .catch((error) => {
+        const failure = toExtensionError(error);
+        if (failure.status === 404) return null;
+        throw failure;
+      });
+  }
+
+  /** Makes a new key and stops the old one. No other answer holds the key. */
+  async createLayerlyKey(workspaceSlug: string): Promise<{ key: string; extension: TLayerlyExtension }> {
+    return this.post(`${this.base(workspaceSlug)}/layerly/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw toExtensionError(error);
+      });
+  }
+
+  async turnOffLayerly(workspaceSlug: string): Promise<{ extension: TLayerlyExtension }> {
+    return this.delete(`${this.base(workspaceSlug)}/layerly/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw toExtensionError(error);
+      });
+  }
+
   /** The last events Plane received from OCR, newest first. */
   async listOcrDeliveries(workspaceSlug: string): Promise<TOcrDelivery[]> {
     return this.get(`${this.base(workspaceSlug)}/ocr/deliveries/`)
       .then((response) => response?.data?.deliveries ?? [])
+      .catch((error) => {
+        throw toExtensionError(error);
+      });
+  }
+
+  async getLayerlyLinks(workspaceSlug: string, projectId: string, issueId: string): Promise<TLayerlyLink[]> {
+    return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/issues/${issueId}/layerly-links/`)
+      .then((response) => response?.data)
       .catch((error) => {
         throw toExtensionError(error);
       });

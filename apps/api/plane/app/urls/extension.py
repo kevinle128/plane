@@ -4,6 +4,7 @@
 
 from django.urls import path
 
+from plane.app.views.extension.layerly import LayerlyExtensionEndpoint, WorkItemLayerlyLinksEndpoint
 from plane.app.views.extension.timeline import WorkItemTimelineEndpoint
 from plane.app.views.extension.admin import (
     AgentMemoryDisableEndpoint,
@@ -42,5 +43,7 @@ urlpatterns = [
     ),
     path(f"{EXTENSIONS}/ocr/", OcrExtensionEndpoint.as_view(), name="extension-ocr"),
     path(f"{EXTENSIONS}/ocr/deliveries/", OcrDeliveriesEndpoint.as_view(), name="extension-ocr-deliveries"),
+    path(f"{EXTENSIONS}/layerly/", LayerlyExtensionEndpoint.as_view(), name="extension-layerly"),
     path(f"{ISSUE}/timeline/", WorkItemTimelineEndpoint.as_view(), name="work-item-timeline"),
+    path(f"{ISSUE}/layerly-links/", WorkItemLayerlyLinksEndpoint.as_view(), name="work-item-layerly-links"),
 ]

@@ -557,6 +557,40 @@
       "admin_key_required": "Enter the System Admin API key.",
       "invalid_request": "The request is not valid.",
       "generic": "Something went wrong. Try again."
+    },
+    "layerly": {
+      "name": "Layerly",
+      "blurb": "Layerly sahnelerini ve PSD dosyalarını görevlere bağlayın ve görevden açın.",
+      "description": "Layerly, sahneleri ve PSD dosyalarını görevlere bağlamak için bu çalışma alanına ait tek bir anahtar kullanır.",
+      "active": "Etkin",
+      "meta": {
+        "created_by": "Anahtarı oluşturan",
+        "status": "Durum"
+      },
+      "api_key": "API anahtarı",
+      "read_only": "Entegrasyonları yalnızca çalışma alanı yöneticileri değiştirebilir.",
+      "has_key": "Plane anahtarın bir kopyasını saklamaz, bu yüzden tekrar gösteremez. Anahtar kaybolursa yeni bir tane oluşturun. Eski anahtar hemen çalışmaz olur.",
+      "no_key": "Anahtar yok. Bir tane oluşturun ve Layerly içinde Plugins, Plane, Connect bölümüne yapıştırın.",
+      "create": "Anahtar oluştur",
+      "replace": {
+        "title": "Yeni anahtar oluşturulsun mu?",
+        "content": "Eski anahtar hemen çalışmaz olur. Yeni anahtarı oraya yapıştırana kadar Layerly, Plane'e erişemez.",
+        "confirm": "Yeni anahtar oluştur"
+      },
+      "turn_off": {
+        "title": "Layerly kapatılsın mı?",
+        "content": "Anahtar hemen çalışmaz olur ve tekrar kullanılamaz. Yeni bir anahtar oluşturup Layerly'yi yeniden bağlayana kadar kimse Layerly bağlantısı ekleyemez veya kaldıramaz. Görevlerdeki bağlantılar kalır.",
+        "confirm": "Kapat",
+        "hint": "Kapatmak anahtarı hemen durdurur. Görevlerdeki bağlantılar kalır ve Layerly'yi açmaya devam eder."
+      },
+      "disabled": "Layerly kapalı.",
+      "new_key": {
+        "title": "Anahtar oluşturuldu",
+        "description": "Bu anahtarı kopyalayıp Layerly'ye yapıştırın. Bu pencereyi kapattıktan sonra tekrar göremezsiniz.",
+        "copy": "Anahtarı kopyala",
+        "copied": "Anahtar kopyalandı.",
+        "never_expires": "Süresi dolmaz"
+      }
     }
   },
   "work_item_timeline": {
@@ -658,5 +692,11 @@
       "no_commit": "no commit",
       "timed_out": "timed out"
     }
+  },
+  "layerly": {
+    "copy": "Kısa bağlantıyı kopyala",
+    "open": "Layerly'de aç",
+    "kind_scene": "Sahne",
+    "kind_psd": "PSD"
   }
 }

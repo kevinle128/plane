@@ -557,6 +557,40 @@
       "admin_key_required": "Enter the System Admin API key.",
       "invalid_request": "The request is not valid.",
       "generic": "Something went wrong. Try again."
+    },
+    "layerly": {
+      "name": "Layerly",
+      "blurb": "Propojte scény a soubory PSD z Layerly s úkoly a otevírejte je z úkolu.",
+      "description": "Layerly používá jeden klíč pro tento pracovní prostor k propojování scén a souborů PSD s úkoly.",
+      "active": "Aktivní",
+      "meta": {
+        "created_by": "Klíč vytvořil(a)",
+        "status": "Stav"
+      },
+      "api_key": "Klíč API",
+      "read_only": "Integrace mohou měnit pouze správci pracovního prostoru.",
+      "has_key": "Plane si kopii klíče neukládá, proto ho nemůže znovu zobrazit. Pokud klíč ztratíte, vytvořte nový. Starý klíč pak okamžitě přestane platit.",
+      "no_key": "Žádný klíč neexistuje. Vytvořte ho a vložte do Layerly: Plugins, Plane, Connect.",
+      "create": "Vytvořit klíč",
+      "replace": {
+        "title": "Vytvořit nový klíč?",
+        "content": "Starý klíč okamžitě přestane platit. Layerly se nedostane k Plane, dokud tam nevložíte nový klíč.",
+        "confirm": "Vytvořit nový klíč"
+      },
+      "turn_off": {
+        "title": "Vypnout Layerly?",
+        "content": "Klíč okamžitě přestane platit a nelze ho znovu použít. Nikdo nemůže přidávat ani odebírat odkazy Layerly, dokud nevytvoříte nový klíč a Layerly znovu nepřipojíte. Odkazy v úkolech zůstanou.",
+        "confirm": "Vypnout",
+        "hint": "Vypnutím klíč okamžitě přestane platit. Odkazy v úkolech zůstanou a dál otevírají Layerly."
+      },
+      "disabled": "Layerly je vypnuto.",
+      "new_key": {
+        "title": "Klíč vytvořen",
+        "description": "Zkopírujte tento klíč a vložte ho do Layerly. Po zavření tohoto okna ho už neuvidíte.",
+        "copy": "Kopírovat klíč",
+        "copied": "Klíč zkopírován.",
+        "never_expires": "Platnost nevyprší"
+      }
     }
   },
   "work_item_timeline": {
@@ -658,5 +692,11 @@
       "no_commit": "no commit",
       "timed_out": "timed out"
     }
+  },
+  "layerly": {
+    "copy": "Zkopírovat krátký odkaz",
+    "open": "Otevřít v Layerly",
+    "kind_scene": "Scéna",
+    "kind_psd": "PSD"
   }
 }

@@ -557,6 +557,40 @@
       "admin_key_required": "Enter the System Admin API key.",
       "invalid_request": "The request is not valid.",
       "generic": "Something went wrong. Try again."
+    },
+    "layerly": {
+      "name": "Layerly",
+      "blurb": "Layerly のシーンや PSD ファイルをタスクにリンクし、タスクから開けます。",
+      "description": "Layerly は、このワークスペース用の 1 つのキーを使ってシーンや PSD ファイルをタスクにリンクします。",
+      "active": "有効",
+      "meta": {
+        "created_by": "キーの作成者",
+        "status": "ステータス"
+      },
+      "api_key": "API キー",
+      "read_only": "インテグレーションを変更できるのはワークスペース管理者のみです。",
+      "has_key": "Plane はキーのコピーを保存しないため、再表示できません。キーを紛失した場合は新しいキーを作成してください。古いキーはすぐに無効になります。",
+      "no_key": "キーはありません。作成して、Layerly の Plugins、Plane、Connect に貼り付けてください。",
+      "create": "キーを作成",
+      "replace": {
+        "title": "新しいキーを作成しますか？",
+        "content": "古いキーはすぐに無効になります。新しいキーを貼り付けるまで、Layerly は Plane にアクセスできません。",
+        "confirm": "新しいキーを作成"
+      },
+      "turn_off": {
+        "title": "Layerly をオフにしますか？",
+        "content": "キーはすぐに無効になり、再利用できません。新しいキーを作成して Layerly を接続し直すまで、誰も Layerly のリンクを追加・削除できません。タスクのリンクは残ります。",
+        "confirm": "オフにする",
+        "hint": "オフにするとキーはすぐに無効になります。タスクのリンクは残り、引き続き Layerly を開けます。"
+      },
+      "disabled": "Layerly はオフです。",
+      "new_key": {
+        "title": "キーを作成しました",
+        "description": "このキーをコピーして Layerly に貼り付けてください。このウィンドウを閉じると二度と表示できません。",
+        "copy": "キーをコピー",
+        "copied": "キーをコピーしました。",
+        "never_expires": "無期限"
+      }
     }
   },
   "work_item_timeline": {
@@ -658,5 +692,11 @@
       "no_commit": "no commit",
       "timed_out": "timed out"
     }
+  },
+  "layerly": {
+    "copy": "短縮リンクをコピー",
+    "open": "Layerly で開く",
+    "kind_scene": "シーン",
+    "kind_psd": "PSD"
   }
 }

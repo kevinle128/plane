@@ -26,13 +26,14 @@ from plane.bgtasks.logger_task import process_logs
 api_logger = logging.getLogger("plane.api.request")
 
 DEVICE_AUTH_PATH_PREFIX = "/auth/device/"
-# Bodies of these routes are not stored: a recap is free text written by a user, and the extension Save and
-# team-list requests carry the admin key of the extension.
+# Bodies of these routes are not stored: a recap is free text written by a user, the extension Save and
+# team-list requests carry the admin key of the extension, and a new Layerly key is in the answer.
 BODYLESS_PATH_PATTERNS = (
     re.compile(r"^/+api/v1/workspaces/[^/]+/agent-sessions/.+/recap/?$"),
     re.compile(r"^/+api/workspaces/[^/]+/extensions/agent-memory(?:/teams)?/?$"),
     re.compile(r"^/+api/workspaces/[^/]+/extensions/git-event-hub/?$"),
     re.compile(r"^/+api/workspaces/[^/]+/extensions/ocr/?$"),
+    re.compile(r"^/+api/workspaces/[^/]+/extensions/layerly/?$"),
 )
 
 

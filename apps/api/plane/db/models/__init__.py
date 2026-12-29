@@ -129,6 +129,8 @@ from .extension import (
     WorkspaceExtensionStatus,
 )
 
+from .layerly import LayerlyLinkKind, WorkItemLayerlyLink
+
 from .merge_request import MergeRequestState, WorkItemMergeRequest, WorkItemMergeRequestEvent
 
 from .ocr import (

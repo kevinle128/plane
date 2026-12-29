@@ -77,3 +77,28 @@ class TestAPITokenLogMiddleware:
         with patch("plane.middleware.logger.process_logs") as process_logs:
             middleware.process_request(request, HttpResponse(b"{}"), request_body=b"")
             assert not process_logs.delay.called
+
+    def test_a_layerly_key_is_redacted(self, middleware, request_factory):
+        key = "plane_layerly_supersecretvalue"
+        request = request_factory.get("/api/v1/layerly/", HTTP_X_API_KEY=key, HTTP_X_PLANE_USER_NAME="Minh")
+        request.user = AnonymousUser()
+        with patch("plane.middleware.logger.process_logs") as process_logs:
+            middleware.process_request(request, HttpResponse(b"{}"), request_body=b"")
+        log_data = process_logs.delay.call_args.kwargs["log_data"]
+
+        assert key not in str(log_data)
+        assert "[REDACTED]" in log_data["headers"] and "Minh" in log_data["headers"]
+
+    def test_the_layerly_settings_route_stores_no_body(self, middleware, request_factory):
+        request = request_factory.post(
+            "/api/workspaces/acme/extensions/layerly/",
+            data="{}",
+            content_type="application/json",
+            HTTP_X_API_KEY=self.API_KEY,
+        )
+        request.user = AnonymousUser()
+        with patch("plane.middleware.logger.process_logs") as process_logs:
+            middleware.process_request(request, HttpResponse(b'{"key": "value"}'), request_body=b"{}")
+        log_data = process_logs.delay.call_args.kwargs["log_data"]
+
+        assert log_data["body"] is None and log_data["response_body"] is None
