@@ -23,6 +23,7 @@ from plane.app.permissions import ROLE
 from plane.db.models import Issue, Project, ProjectMember, WorkItemLayerlyLink
 from plane.extensions import layerly
 from plane.extensions.common import ExtensionError
+from plane.utils.host import base_host
 
 ERROR_CODES = {401: "invalid_key", 403: "not_allowed", 404: "not_found"}
 TASK_LIMIT = 50
@@ -97,6 +98,25 @@ def _task(issue, workspace):
     }
 
 
+def _linked_task(request, link_id):
+    """The task of a link, for everybody who can see it. The same people may comment on it."""
+    # As for ordinary comments, an archived task is not left out.
+    tasks = Issue.objects.filter(
+        workspace=request.auth,
+        project__deleted_at__isnull=True,
+        layerly_links__pk=link_id,
+        layerly_links__deleted_at__isnull=True,
+    )
+    issue = _visible(tasks, request.user).select_related("project", "state", "workspace", "created_by").first()
+    if issue is None:
+        raise ExtensionError("not_found", 404)
+    return issue
+
+
+def _person(user):
+    return {"id": str(user.id), "name": user.display_name}
+
+
 class LayerlyProjectsEndpoint(LayerlyAPIView):
     def get(self, request):
         projects = _projects(request).order_by("name").values("id", "identifier", "name")
@@ -147,6 +167,22 @@ class LayerlyTaskLinksEndpoint(LayerlyAPIView):
 
 
 class LayerlyLinkEndpoint(LayerlyAPIView):
+    def get(self, request, link_id):
+        issue = _linked_task(request, link_id)
+        started_at, started_by = layerly.started(issue)
+        return Response(
+            {
+                "task": {
+                    **_task(issue, request.auth),
+                    "stateGroup": issue.state.group if issue.state else None,
+                    "startedAt": started_at,
+                    "startedBy": _person(started_by) if started_by else None,
+                    "assignees": [_person(user) for user in layerly.assignees(issue)],
+                }
+            },
+            status=status.HTTP_200_OK,
+        )
+
     def delete(self, request, link_id):
         # The task can be deleted before its links are marked, and can have moved to another project.
         link = (
@@ -166,3 +202,18 @@ class LayerlyLinkEndpoint(LayerlyAPIView):
             raise ExtensionError("not_allowed", 403)
         layerly.remove_link(link, request.user)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class LayerlyLinkChangesEndpoint(LayerlyAPIView):
+    def post(self, request, link_id):
+        issue = _linked_task(request, link_id)
+        change = layerly.change_fields(request.data)
+        comment, created = layerly.save_change(issue, request.user, change, base_host(request=request, is_app=True))
+        return Response(
+            {
+                "id": str(comment.id),
+                "url": f"{_task(issue, request.auth)['url']}#comment-{comment.id}",
+                "mentioned": [_person(user) for user in layerly.mentioned(comment)],
+            },
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
