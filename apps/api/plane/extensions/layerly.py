@@ -32,7 +32,6 @@ from plane.db.models import (
     IssueActivity,
     IssueAssignee,
     IssueComment,
-    IssueSubscriber,
     LayerlyLinkKind,
     ProjectMember,
     State,
@@ -44,7 +43,7 @@ from plane.db.models import (
     WorkspaceExtensionStatus,
     WorkspaceMember,
 )
-from plane.extensions.common import ExtensionError, workspace_bot
+from plane.extensions.common import ExtensionError
 from plane.utils.uuid import is_valid_uuid
 
 KIND = WorkspaceExtensionKind.LAYERLY
@@ -368,11 +367,7 @@ def _change_html(change, writer, people):
 
 
 def save_change(issue, user, change, origin):
-    """``(comment, created)``: one comment per work item and change id, also when two requests arrive at once.
-
-    The app "Layerly" writes the comment. ``user``, who pressed the button, is named in its text.
-    """
-    bot = workspace_bot(issue.workspace, "layerly", "Layerly")
+    """``(comment, created)``: one comment per work item and change id, also when two requests arrive at once."""
     with transaction.atomic():
         # The second of two equal requests waits here and then finds the comment of the first.
         Issue.objects.select_for_update().get(pk=issue.pk)
@@ -388,22 +383,19 @@ def save_change(issue, user, change, origin):
         comment = serializer.save(
             project_id=issue.project_id,
             issue_id=issue.pk,
-            actor=bot,
+            actor=user,
             external_source=COMMENT_SOURCE,
             external_id=change["id"],
         )
-        # Whoever writes a comment hears of the answers. Here that is the person, not the app.
-        IssueSubscriber.objects.get_or_create(issue=issue, project_id=issue.project_id, subscriber=user)
     # From here on the same as for a comment written in the web app.
     issue_activity.delay(
         type="comment.activity.created",
         requested_data=json.dumps(serializer.data, cls=DjangoJSONEncoder),
-        actor_id=str(bot.id),
+        actor_id=str(user.id),
         issue_id=str(issue.id),
         project_id=str(issue.project_id),
         current_instance=None,
         epoch=int(timezone.now().timestamp()),
-        subscriber=False,
         notification=True,
         origin=origin,
     )
@@ -412,7 +404,7 @@ def save_change(issue, user, change, origin):
         model_id=str(comment.id),
         requested_data=data,
         current_instance=None,
-        actor_id=bot.id,
+        actor_id=user.id,
         slug=issue.workspace.slug,
         origin=origin,
     )

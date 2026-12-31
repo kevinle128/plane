@@ -838,10 +838,7 @@ class TestTellAboutChanges:
             "url": f"https://plane.example.test/{workspace.slug}/browse/NT-{task.sequence_id}/#comment-{comment.id}",
             "mentioned": [who(lan)],
         }
-        bot = comment.actor
-        assert (bot.is_bot, bot.first_name, bot.display_name) == (True, "Layerly", "Layerly")
-        assert not bot.has_usable_password() and not WorkspaceMember.objects.filter(member=bot).exists()
-        assert (comment.created_by_id, comment.access) == (minh.id, "INTERNAL")
+        assert (comment.actor_id, comment.created_by_id, comment.access) == (minh.id, minh.id, "INTERNAL")
         assert (comment.project_id, comment.workspace_id) == (board.project.id, workspace.id)
         assert comment.description.description_html == comment.comment_html
         mention = BeautifulSoup(comment.comment_html, "html.parser").find("mention-component")
@@ -869,28 +866,17 @@ class TestTellAboutChanges:
         deliver(activity, mocker)
 
         row = IssueActivity.objects.get(issue=task, field="comment")
-        bot = User.objects.get(is_bot=True)
-        assert (row.verb, row.actor_id, str(row.issue_comment_id)) == ("created", bot.id, comment_id)
+        assert (row.verb, row.actor_id, str(row.issue_comment_id)) == ("created", minh.id, comment_id)
         senders = dict(Notification.objects.filter(entity_identifier=task.id).values_list("receiver", "sender"))
         assert senders == {
             lan.id: "in_app:issue_activities:mentioned",
             reader.id: "in_app:issue_activities:subscribed",
-            # The app wrote the comment, so Minh, who follows the task from now on, hears of it too.
-            minh.id: "in_app:issue_activities:subscribed",
         }
-        assert Notification.objects.count() == 3
-        assert set(Notification.objects.values_list("triggered_by", flat=True)) == {bot.id}
+        assert Notification.objects.count() == 2
         assert IssueSubscriber.objects.filter(issue=task, subscriber=minh).exists()
-        assert not IssueSubscriber.objects.filter(subscriber=bot).exists()
         [call] = tell.webhook.call_args_list
         assert (call.kwargs["model_name"], call.kwargs["model_id"]) == ("issue_comment", comment_id)
-        assert (call.kwargs["slug"], call.kwargs["actor_id"]) == (workspace.slug, bot.id)
-
-    def test_every_comment_comes_from_the_same_app_user(self, tell, task, lan):
-        assert (tell().status_code, tell("Lan").status_code) == (201, 201)
-
-        first, second = comments(task)
-        assert first.actor_id == second.actor_id
+        assert (call.kwargs["slug"], call.kwargs["actor_id"]) == (workspace.slug, minh.id)
 
     def test_who_is_mentioned(self, tell, workspace, board, task, minh, lan):
         def names(name="Minh"):
