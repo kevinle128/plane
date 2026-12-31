@@ -353,7 +353,7 @@ def _change_html(change, writer, people):
         f" (version {change['from']} → {change['to']}) </p>"
     ]
     if change["note"]:
-        parts.append(f"<p>{'<br>'.join(escape(line) for line in change['note'].splitlines())} </p>")
+        parts.append(f"<p>{' <br>'.join(escape(line) for line in change['note'].splitlines())} </p>")
     for kind, rows in change["groups"].items():
         items = "".join(
             f"<li><p>{escape(layer or '(no name)')}{escape(f': {detail}' if detail else '')} </p></li>"

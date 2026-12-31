@@ -846,7 +846,7 @@ class TestTellAboutChanges:
         assert comment.comment_html == (
             f'<p><mention-component id="{mention["id"]}" entity_identifier="{lan.id}" entity_name="user_mention">'
             f"</mention-component> {minh.display_name} changed <strong>shop.psd</strong> (version 3 → 5) </p>"
-            "<p>The price is new.<br>Please check the button. </p>"
+            "<p>The price is new. <br>Please check the button. </p>"
             "<p><strong>File</strong> </p><ul><li><p>Canvas: 80 × 20 → 100 × 20 </p></li></ul>"
             "<p><strong>Text changed</strong> </p>"
             "<ul><li><p>Shop / Price: “100” → “120” </p></li><li><p>Shop / Title </p></li></ul>"
@@ -961,7 +961,7 @@ class TestTellAboutChanges:
         assert response.status_code == 201, response.content
         html = comments(task)[0].comment_html
         assert "<strong>shop .psd</strong>" in html
-        assert "<p>One<br>Two   👩‍🎨 </p>" in html
+        assert "<p>One <br>Two   👩‍🎨 </p>" in html
         assert "<li><p>Nút mua 🛒: a </p></li><li><p>(no name) </p></li>" in html
         assert f"<li><p>{'x' * 254}… </p></li>" in html
 
