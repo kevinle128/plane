@@ -123,6 +123,7 @@ def _developer_task(request, linked, task_id=None):
     """
     blocked = Issue.issue_objects.filter(
         workspace=request.auth,
+        project__deleted_at__isnull=True,
         issue_relation__related_issue=linked,
         issue_relation__relation_type=IssueRelationChoices.BLOCKED_BY,
         issue_relation__deleted_at__isnull=True,

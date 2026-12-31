@@ -1186,6 +1186,20 @@ class TestDeveloperTask:
         )
         assert shown()["id"] == str(task.id)
 
+    def test_a_task_in_a_deleted_project_does_not_count(self, shown, tell, workspace, board, task, minh, lan):
+        other = make_board(workspace, person(workspace, "Else"), "EL")
+        join(other.project, minh)
+        building = make_issue(other)
+        IssueRelation.objects.create(
+            issue=building, related_issue=task, relation_type="blocked_by", project=other.project
+        )
+        move(building, other.in_progress, lan, 1)
+        assert shown()["id"] == str(building.id)
+
+        Project.objects.filter(pk=other.project.pk).update(deleted_at=timezone.now())
+        assert shown()["id"] == str(task.id)
+        error(tell(taskId=str(building.id)), 404, "not_found")
+
     def test_the_task_that_the_request_names(self, tell, blocks, board, task, lan):
         first, second = blocks(task), blocks(task)
         move(second, board.in_progress, lan, 1)
