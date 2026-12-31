@@ -6,6 +6,7 @@ from django.urls import path
 
 from plane.api.views import (
     LayerlyCheckEndpoint,
+    LayerlyLinkChangesEndpoint,
     LayerlyLinkEndpoint,
     LayerlyProjectsEndpoint,
     LayerlyTaskLinksEndpoint,
@@ -27,7 +28,12 @@ urlpatterns = [
     ),
     path(
         "layerly/links/<uuid:link_id>/",
-        LayerlyLinkEndpoint.as_view(http_method_names=["delete"]),
+        LayerlyLinkEndpoint.as_view(http_method_names=["get", "delete"]),
         name="layerly-link",
+    ),
+    path(
+        "layerly/links/<uuid:link_id>/changes/",
+        LayerlyLinkChangesEndpoint.as_view(http_method_names=["post"]),
+        name="layerly-link-changes",
     ),
 ]

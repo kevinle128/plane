@@ -2,14 +2,18 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
-"""The routes that Layerly calls in the name of a user: projects, tasks and links."""
+"""The routes that Layerly calls in the name of a user: projects, tasks, links and the changes of a linked file."""
 
 import json
 import threading
+import time
 import uuid
+from datetime import datetime, timedelta
+from datetime import timezone as dt_timezone
 from urllib.parse import quote
 
 import pytest
+from bs4 import BeautifulSoup
 from django.core.cache import cache
 from django.db import connection
 from django.utils import timezone
@@ -17,9 +21,15 @@ from rest_framework.test import APIClient
 
 from plane.api.rate_limit import ApiKeyRateThrottle
 from plane.bgtasks.issue_activities_task import issue_activity
+from plane.bgtasks.notification_task import notifications
+from plane.bgtasks.webhook_task import model_activity
 from plane.db.models import (
     Issue,
     IssueActivity,
+    IssueAssignee,
+    IssueComment,
+    IssueSubscriber,
+    Notification,
     Project,
     ProjectMember,
     State,
@@ -173,6 +183,8 @@ class TestNamedUserOnEveryRoute:
             ("get", f"projects/{uuid.uuid4()}/tasks/"),
             ("post", f"tasks/{uuid.uuid4()}/links/"),
             ("delete", f"links/{uuid.uuid4()}/"),
+            ("get", f"links/{uuid.uuid4()}/"),
+            ("post", f"links/{uuid.uuid4()}/changes/"),
         ],
     )
     @pytest.mark.parametrize(
@@ -541,6 +553,521 @@ class TestTwoAtOnce:
         [link] = stored(task)
         assert {response.json()["id"] for response in responses} == {str(link.id)}
         assert activity.call_count == 1
+
+
+START = datetime(2026, 12, 1, 9, 0, tzinfo=dt_timezone.utc)
+
+
+def minute(number):
+    return START + timedelta(minutes=number)
+
+
+def record(issue, old, new, user, number):
+    """Let the activity task write a change of state that was made at ``minute(number)``."""
+    issue_activity(
+        type="issue.activity.updated",
+        requested_data=json.dumps({"state_id": str(new.id)}),
+        current_instance=json.dumps({"state_id": str(old.id)}),
+        issue_id=str(issue.id),
+        actor_id=str(user.id),
+        project_id=str(issue.project_id),
+        epoch=int(minute(number).timestamp()),
+    )
+
+
+def move(issue, new, user, number):
+    old = Issue.objects.get(pk=issue.pk).state
+    Issue.objects.filter(pk=issue.pk).update(state=new)
+    record(issue, old, new, user, number)
+
+
+def assign(issue, *users):
+    for user in users:
+        IssueAssignee.objects.create(issue=issue, assignee=user, project=issue.project)
+
+
+def who(user):
+    return {"id": str(user.id), "name": user.display_name}
+
+
+@pytest.fixture
+def lan(workspace, board):
+    user = person(workspace, "Lan")
+    join(board.project, user)
+    return user
+
+
+@pytest.fixture
+def link_id(api, task, activity):
+    link = api.link(task, name="shop.psd", kind="psd").json()["id"]
+    activity.reset_mock()
+    return link
+
+
+@pytest.fixture
+def start_of(api, link_id):
+    """``(minute, user id)`` of the start that the route gives, or None."""
+
+    def read():
+        response = api.get(f"links/{link_id}/")
+        assert response.status_code == 200, response.content
+        task = response.json()["task"]
+        if task["startedAt"] is None:
+            assert task["startedBy"] is None
+            return None
+        return (datetime.fromisoformat(task["startedAt"]) - START) / timedelta(minutes=1), task["startedBy"]["id"]
+
+    return read
+
+
+class TestTaskOfLink:
+    def test_the_fields(self, api, workspace, board, task, lan, minh, link_id):
+        gone = person(workspace, "Gone")
+        join(board.project, gone)
+        assign(task, lan, minh, gone)
+        ProjectMember.objects.filter(member=gone).update(is_active=False)
+        IssueAssignee.objects.filter(assignee=minh).update(deleted_at=timezone.now())
+
+        key = f"NT-{task.sequence_id}"
+        assert api.get(f"links/{link_id}/").json() == {
+            "task": {
+                "id": str(task.id),
+                "key": key,
+                "name": "Design the shop screen",
+                "state": "Todo",
+                "url": f"https://plane.example.test/{workspace.slug}/browse/{key}/",
+                "stateGroup": "unstarted",
+                "startedAt": None,
+                "startedBy": None,
+                "assignees": [who(lan)],
+            }
+        }
+
+    def test_only_a_move_into_the_started_groups_starts_the_task(self, start_of, board, task, lan, minh):
+        review = State.objects.create(name="Review", project=board.project, group="started")
+        first, second, third = (1.0, str(lan.id)), (6.0, str(minh.id)), (8.0, str(lan.id))
+
+        steps = [
+            (board.in_progress, lan, first),
+            (review, minh, first),
+            (board.done, minh, first),
+            (board.in_progress, minh, first),
+            (board.backlog, minh, None),
+            (board.done, minh, second),
+            (board.cancelled, lan, second),
+            (board.in_progress, lan, third),
+            (board.todo, lan, None),
+        ]
+        for number, (state, user, expected) in enumerate(steps, start=1):
+            move(task, state, user, number)
+            assert start_of() == expected, number
+
+    def test_a_task_created_in_a_started_state(self, start_of, board, task, lan, minh):
+        Issue.objects.filter(pk=task.pk).update(state=board.in_progress, created_at=minute(0), created_by=lan)
+        assert start_of() == (0.0, str(lan.id))
+
+        move(task, board.done, minh, 5)
+        assert start_of() == (0.0, str(lan.id))
+
+        move(task, board.todo, minh, 6)
+        move(task, board.in_progress, minh, 7)
+        assert start_of() == (7.0, str(minh.id))
+
+    def test_rows_that_the_worker_writes_late_and_out_of_order(self, start_of, board, task, lan, minh):
+        move(task, board.in_progress, lan, 1)
+        move(task, board.todo, lan, 2)
+        Issue.objects.filter(pk=task.pk).update(state=board.done)
+        assert start_of() is None
+
+        record(task, board.in_progress, board.done, minh, 4)
+        record(task, board.todo, board.in_progress, minh, 3)
+        assert start_of() == (3.0, str(minh.id))
+
+    @pytest.mark.parametrize("soft", [True, False])
+    def test_states_that_were_renamed_or_deleted(self, start_of, board, task, lan, minh, soft):
+        doing = State.objects.create(name="Doing", project=board.project, group="started")
+        move(task, doing, lan, 1)
+        move(task, board.in_progress, minh, 2)
+        State.objects.filter(pk=board.in_progress.pk).update(name="Todo now")
+        State.objects.filter(pk=board.todo.pk).update(name="In Progress")
+        # Without the row of the state nobody can say that it was a started one.
+        expected = (1.0, str(lan.id)) if soft else (2.0, str(minh.id))
+
+        if soft:
+            State.objects.filter(pk=doing.pk).update(deleted_at=timezone.now())
+        else:
+            State.objects.filter(pk=doing.pk).delete(soft=False)
+
+        assert start_of() == expected
+
+    def test_an_intake_task_that_goes_straight_to_work(self, start_of, board, task, lan):
+        triage = State.triage_objects.create(name="Triage", project=board.project, group="triage")
+        Issue.objects.filter(pk=task.pk).update(state=triage)
+        assert start_of() is None
+
+        move(task, board.in_progress, lan, 3)
+        assert start_of() == (3.0, str(lan.id))
+
+    def test_a_task_in_another_project_keeps_its_start(self, workspace, start_of, board, task, lan, minh):
+        move(task, board.in_progress, lan, 1)
+        target = make_board(workspace, minh, "MV")
+        Issue.objects.filter(pk=task.pk).update(project=target.project, state=target.in_progress)
+
+        assert start_of() == (1.0, str(lan.id))
+        move(task, target.done, minh, 2)
+        assert start_of() == (1.0, str(lan.id))
+
+    def test_a_start_by_a_removed_user(self, api, link_id, board, task, lan):
+        move(task, board.in_progress, lan, 1)
+        IssueActivity.objects.filter(issue=task, field="state").update(actor=None)
+
+        body = api.get(f"links/{link_id}/").json()["task"]
+        assert body["startedAt"] is not None and body["startedBy"] is None
+
+
+def change_body(**fields):
+    return {
+        "id": str(uuid.uuid4()),
+        "url": "https://layerly.example.test/p/k7?from=3&to=5",
+        "name": "shop.psd",
+        "fromVersion": 3,
+        "toVersion": 5,
+        "note": "",
+        "changes": [],
+        "more": 0,
+        **fields,
+    }
+
+
+@pytest.fixture
+def tell(key, link_id, mocker):
+    webhook = mocker.patch.object(model_activity, "delay")
+
+    def send(by="Minh", link=link_id, **fields):
+        return Api(key, by).post(f"links/{link}/changes/", change_body(**fields))
+
+    send.webhook = webhook
+    return send
+
+
+def comments(issue):
+    return list(IssueComment.objects.filter(issue=issue))
+
+
+def deliver(activity, mocker):
+    """Run the two worker tasks with what the route sent."""
+    send = mocker.patch.object(notifications, "delay")
+    replay(activity)
+    notifications(**send.call_args.kwargs)
+
+
+class TestAccessToTheTaskOfLink:
+    """Both routes let in the people who can see the task, which is the rule of an ordinary comment."""
+
+    @pytest.fixture
+    def answers(self, key, tell, link_id):
+        def ask(name, link=link_id):
+            read, written = Api(key, name).get(f"links/{link}/"), tell(by=name, link=link)
+            for response in (read, written):
+                if response.status_code == 404:
+                    error(response, 404, "not_found")
+            return read.status_code, written.status_code
+
+        return ask
+
+    def test_members_and_guests(self, answers, workspace, board, guest, task, lan):
+        person(workspace, "Boss", role=20)
+
+        assert answers("Lan") == (200, 201)
+        assert answers("Boss") == (404, 404)
+        assert answers("Guest") == (404, 404)
+        Issue.objects.filter(pk=task.pk).update(created_by=guest)
+        assert answers("Guest") == (200, 201)
+        Issue.objects.filter(pk=task.pk).update(created_by=None)
+        Project.objects.filter(pk=board.project.pk).update(guest_view_all_features=True)
+        assert answers("Guest") == (200, 201)
+        ProjectMember.objects.filter(project=board.project, member=lan).update(is_active=False)
+        assert answers("Lan") == (404, 404)
+
+    @pytest.mark.parametrize("put_away", [archive, lambda task: archive_project(task.project)])
+    def test_an_archived_task_is_open_as_for_an_ordinary_comment(self, answers, task, put_away):
+        put_away(task)
+
+        assert answers("Minh") == (200, 201)
+
+    @pytest.mark.parametrize(
+        "gone",
+        [
+            lambda task: Issue.objects.filter(pk=task.pk).update(deleted_at=timezone.now()),
+            lambda task: Project.objects.filter(pk=task.project_id).update(deleted_at=timezone.now()),
+            lambda task: WorkItemLayerlyLink.objects.filter(issue=task).delete(),
+        ],
+    )
+    def test_a_deleted_task_project_or_link(self, answers, task, gone):
+        gone(task)
+
+        assert answers("Minh") == (404, 404)
+
+    def test_a_link_of_another_workspace(self, answers, elsewhere):
+        other, user, _, issue = elsewhere
+        theirs = Api(layerly.create_key(other, user)[1]).link(issue).json()["id"]
+
+        assert answers("Minh", link=theirs) == (404, 404)
+        assert comments(issue) == []
+
+
+class TestTellAboutChanges:
+    def test_the_comment(self, tell, workspace, board, task, minh, lan):
+        assign(task, lan, minh)
+
+        response = tell(
+            note="The price is new.\nPlease check the button.",
+            changes=[
+                {"kind": "other", "layer": "Canvas", "detail": "80 × 20 → 100 × 20"},
+                {"kind": "text", "layer": "Shop / Price", "detail": "“100” → “120”"},
+                {"kind": "picture", "layer": "Shop / Buy", "detail": ""},
+                {"kind": "text", "layer": "Shop / Title", "detail": ""},
+            ],
+            more=7,
+        )
+
+        assert response.status_code == 201, response.content
+        [comment] = comments(task)
+        assert response.json() == {
+            "id": str(comment.id),
+            "url": f"https://plane.example.test/{workspace.slug}/browse/NT-{task.sequence_id}/#comment-{comment.id}",
+            "mentioned": [who(lan)],
+        }
+        bot = comment.actor
+        assert (bot.is_bot, bot.first_name, bot.display_name) == (True, "Layerly", "Layerly")
+        assert not bot.has_usable_password() and not WorkspaceMember.objects.filter(member=bot).exists()
+        assert (comment.created_by_id, comment.access) == (minh.id, "INTERNAL")
+        assert (comment.project_id, comment.workspace_id) == (board.project.id, workspace.id)
+        assert comment.description.description_html == comment.comment_html
+        mention = BeautifulSoup(comment.comment_html, "html.parser").find("mention-component")
+        assert uuid.UUID(mention["id"])
+        assert comment.comment_html == (
+            f'<p><mention-component id="{mention["id"]}" entity_identifier="{lan.id}" entity_name="user_mention">'
+            f"</mention-component> {minh.display_name} changed <strong>shop.psd</strong> (version 3 → 5) </p>"
+            "<p>The price is new. <br>Please check the button. </p>"
+            "<p><strong>File</strong> </p><ul><li><p>Canvas: 80 × 20 → 100 × 20 </p></li></ul>"
+            "<p><strong>Text changed</strong> </p>"
+            "<ul><li><p>Shop / Price: “100” → “120” </p></li><li><p>Shop / Title </p></li></ul>"
+            "<p><strong>Pictures changed</strong> </p><ul><li><p>Shop / Buy </p></li></ul>"
+            "<p>and 7 more </p>"
+            '<p><a href="https://layerly.example.test/p/k7?from=3&amp;to=5" target="_blank" '
+            'rel="noopener noreferrer">See the changes in Layerly</a></p>'
+        )
+
+    def test_it_notifies_like_a_comment_of_the_web_app(self, tell, workspace, board, task, minh, lan, activity, mocker):
+        assign(task, lan)
+        reader = person(workspace, "Reader")
+        join(board.project, reader)
+        IssueSubscriber.objects.create(issue=task, subscriber=reader, project=board.project)
+
+        comment_id = tell().json()["id"]
+        deliver(activity, mocker)
+
+        row = IssueActivity.objects.get(issue=task, field="comment")
+        bot = User.objects.get(is_bot=True)
+        assert (row.verb, row.actor_id, str(row.issue_comment_id)) == ("created", bot.id, comment_id)
+        senders = dict(Notification.objects.filter(entity_identifier=task.id).values_list("receiver", "sender"))
+        assert senders == {
+            lan.id: "in_app:issue_activities:mentioned",
+            reader.id: "in_app:issue_activities:subscribed",
+            # The app wrote the comment, so Minh, who follows the task from now on, hears of it too.
+            minh.id: "in_app:issue_activities:subscribed",
+        }
+        assert Notification.objects.count() == 3
+        assert set(Notification.objects.values_list("triggered_by", flat=True)) == {bot.id}
+        assert IssueSubscriber.objects.filter(issue=task, subscriber=minh).exists()
+        assert not IssueSubscriber.objects.filter(subscriber=bot).exists()
+        [call] = tell.webhook.call_args_list
+        assert (call.kwargs["model_name"], call.kwargs["model_id"]) == ("issue_comment", comment_id)
+        assert (call.kwargs["slug"], call.kwargs["actor_id"]) == (workspace.slug, bot.id)
+
+    def test_every_comment_comes_from_the_same_app_user(self, tell, task, lan):
+        assert (tell().status_code, tell("Lan").status_code) == (201, 201)
+
+        first, second = comments(task)
+        assert first.actor_id == second.actor_id
+
+    def test_who_is_mentioned(self, tell, workspace, board, task, minh, lan):
+        def names(name="Minh"):
+            return [user["id"] for user in tell(name).json()["mentioned"]]
+
+        assert names() == []
+        move(task, board.in_progress, lan, 1)
+        assert names() == [str(lan.id)]
+        assert names("Lan") == []
+
+        assign(task, minh)
+        assert names() == [str(lan.id)]
+        assert names("Lan") == [str(minh.id)]
+
+        gone = person(workspace, "Gone")
+        join(board.project, gone)
+        assign(task, gone)
+        assert names("Lan") == sorted([str(minh.id), str(gone.id)], key=lambda pk: User.objects.get(pk=pk).display_name)
+        ProjectMember.objects.filter(member=gone).update(is_active=False)
+        ProjectMember.objects.filter(member=lan).update(is_active=False)
+        assert names() == []
+
+    def test_the_automation_user_is_not_mentioned(self, tell, board, task):
+        bot = User.objects.create(email="bot@example.test", username="bot", first_name="Plane", is_bot=True)
+        join(board.project, bot)
+        move(task, board.in_progress, bot, 1)
+
+        assert tell().json()["mentioned"] == []
+
+    def test_the_same_id_again_changes_nothing(self, key, tell, task, lan, minh, activity):
+        assign(task, lan)
+        change_id = str(uuid.uuid4())
+        first = tell(id=change_id)
+        IssueAssignee.objects.filter(issue=task).delete()
+
+        again = tell("Lan", id=change_id.upper(), note="Other")
+
+        assert (first.status_code, again.status_code) == (201, 200)
+        assert again.json() == first.json() and again.json()["mentioned"] == [who(lan)]
+        assert len(comments(task)) == activity.call_count == tell.webhook.call_count == 1
+
+        IssueComment.objects.filter(issue=task).delete()
+        assert (tell(id=change_id).status_code, comments(task)) == (200, [])
+
+    def test_the_same_id_on_another_task_is_another_comment(self, api, tell, board, task):
+        other = make_issue(board)
+        change_id = str(uuid.uuid4())
+
+        tell(id=change_id)
+        second = tell(link=api.link(other).json()["id"], id=change_id)
+
+        assert second.status_code == 201 and len(comments(task)) == len(comments(other)) == 1
+
+    def test_everything_from_layerly_is_escaped(self, tell, task, minh):
+        User.objects.filter(pk=minh.pk).update(display_name="<i>Minh</i>")
+        evil = '"><img src=x onerror=alert(1)></p><mention-component entity_name="user_mention" entity_identifier="1">'
+
+        response = tell(
+            url='https://layerly.example.test/"onclick="alert(1)\'<b>',
+            name=evil,
+            note=evil,
+            changes=[{"kind": "other", "layer": evil, "detail": evil}],
+        )
+
+        assert response.status_code == 201 and response.json()["mentioned"] == []
+        soup = BeautifulSoup(comments(task)[0].comment_html, "html.parser")
+        assert {tag.name for tag in soup.find_all(True)} == {"p", "strong", "ul", "li", "a"}
+        assert set(soup.a.attrs) == {"href", "target", "rel"}
+        assert soup.get_text().count(evil) == 4 and "<i>Minh</i> changed" in soup.get_text()
+
+    def test_odd_characters_and_long_names(self, tell, task):
+        response = tell(
+            name="shop\x00\n.psd\x00",
+            note=" One\r\nTwo\x03\x00\ud800 👩‍🎨 ",
+            changes=[
+                {"kind": "added", "layer": "Nút\n mua 🛒\x00", "detail": "a\ud83d"},
+                {"kind": "added", "layer": "\x00", "detail": ""},
+                {"kind": "added", "layer": "x" * 300, "detail": ""},
+            ],
+        )
+
+        assert response.status_code == 201, response.content
+        html = comments(task)[0].comment_html
+        assert "<strong>shop .psd</strong>" in html
+        assert "<p>One <br>Two   👩‍🎨 </p>" in html
+        assert "<li><p>Nút mua 🛒: a </p></li><li><p>(no name) </p></li>" in html
+        assert f"<li><p>{'x' * 254}… </p></li>" in html
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"id": None},
+            {"id": 7},
+            {"id": "not-a-uuid"},
+            {"url": None},
+            {"url": "javascript:alert(1)"},
+            {"url": "ftp://layerly.example.test/p"},
+            {"name": None},
+            {"name": " \x00"},
+            {"fromVersion": "3"},
+            {"toVersion": True},
+            {"toVersion": 1.5},
+            {"more": None},
+            {"more": -1},
+            {"note": None},
+            {"note": "n" * 2001},
+            {"changes": None},
+            {"changes": ["text"]},
+            {"changes": [{"kind": "text", "layer": "a", "detail": ""}] * 51},
+            {"changes": [{"kind": "video", "layer": "a", "detail": ""}]},
+            {"changes": [{"kind": [], "layer": "a", "detail": ""}]},
+            {"changes": [{"kind": "text", "layer": None, "detail": ""}]},
+            {"changes": [{"kind": "text", "layer": "a"}]},
+        ],
+    )
+    def test_a_wrong_body_is_refused(self, tell, task, change):
+        error(tell(**change), 400, "invalid_request")
+        assert comments(task) == []
+
+    def test_a_body_that_is_not_an_object_is_refused(self, api, link_id):
+        error(api.post(f"links/{link_id}/changes/", []), 400, "invalid_request")
+
+    def test_the_largest_body(self, tell, task):
+        row = {"kind": "look", "layer": "Đ" * 255, "detail": "Đ" * 255}
+
+        # Any version of UUID is an id.
+        response = tell(id=str(uuid.uuid1()), note="Đ" * 2000, changes=[row] * 50)
+
+        assert response.status_code == 201 and comments(task)[0].comment_html.count("<li>") == 50
+
+
+@pytest.mark.django_db(transaction=True)
+class TestTheSameChangeAtOnce:
+    def test_two_requests_make_one_comment(self, key, task, lan, link_id, activity, mocker):
+        assign(task, lan)
+        webhook = mocker.patch.object(model_activity, "delay")
+        body = change_body()
+        # Both requests have been checked before the first one saves.
+        barrier = threading.Barrier(2)
+        save = layerly.save_change
+
+        def save_together(*args):
+            barrier.wait(10)
+            return save(*args)
+
+        mocker.patch.object(layerly, "save_change", save_together)
+        # The first one is slow, so that without a lock the second would not see its comment.
+        store = IssueComment.save
+
+        def store_slowly(comment, *args, **kwargs):
+            time.sleep(0.3)
+            return store(comment, *args, **kwargs)
+
+        mocker.patch.object(IssueComment, "save", store_slowly)
+        responses, errors = [], []
+
+        def send():
+            try:
+                responses.append(Api(key).post(f"links/{link_id}/changes/", body))
+            except Exception as failure:  # noqa: BLE001 - reported below
+                errors.append(failure)
+            finally:
+                connection.close()
+
+        threads = [threading.Thread(target=send) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(30)
+            assert not thread.is_alive()
+
+        assert errors == []
+        assert sorted(response.status_code for response in responses) == [200, 201]
+        assert responses[0].json() == responses[1].json()
+        assert len(comments(task)) == activity.call_count == webhook.call_count == 1
+        deliver(activity, mocker)
+        assert Notification.objects.filter(receiver=lan).count() == 1
 
 
 def cached_text():

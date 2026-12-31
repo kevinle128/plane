@@ -84,6 +84,7 @@ from .agent_session import AgentSessionRecapEndpoint
 
 from .layerly import (
     LayerlyCheckEndpoint,
+    LayerlyLinkChangesEndpoint,
     LayerlyLinkEndpoint,
     LayerlyProjectsEndpoint,
     LayerlyTaskLinksEndpoint,
