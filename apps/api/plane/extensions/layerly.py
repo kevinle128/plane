@@ -55,7 +55,6 @@ MAX_NAME_LENGTH = 255
 MAX_NOTE_LENGTH = 2000
 MAX_CHANGES = 50
 COMMENT_SOURCE = "layerly"
-# The kinds of a change with their headings, in the order of the comment.
 CHANGE_HEADINGS = {
     "picture": "Pictures changed",
     "text": "Text changed",
@@ -65,7 +64,8 @@ CHANGE_HEADINGS = {
     "removed": "Removed",
     "shown": "Shown",
     "hidden": "Hidden",
-    "other": "Other changes",
+    # What is true for the whole file, for example another size.
+    "other": "File",
 }
 NOT_STARTED_GROUPS = (StateGroup.BACKLOG.value, StateGroup.UNSTARTED.value)
 STARTED_GROUPS = (StateGroup.STARTED.value, StateGroup.COMPLETED.value)
@@ -318,12 +318,13 @@ def change_fields(body):
         or not all(type(number) is int and number >= 0 for number in numbers)
     ):
         raise ExtensionError("invalid_request")
-    groups = {kind: [] for kind in CHANGE_HEADINGS}
+    # In the order of the request: Layerly sends the most important kind first.
+    groups = {}
     for change in changes:
         kind = change.get("kind") if isinstance(change, dict) else None
-        if not isinstance(kind, str) or kind not in groups:
+        if not isinstance(kind, str) or kind not in CHANGE_HEADINGS:
             raise ExtensionError("invalid_request")
-        groups[kind].append((_line(change.get("layer")), _line(change.get("detail"))))
+        groups.setdefault(kind, []).append((_line(change.get("layer")), _line(change.get("detail"))))
     name = _line(body.get("name"))
     if not name:
         raise ExtensionError("invalid_request")
@@ -354,12 +355,11 @@ def _change_html(change, writer, people):
     if change["note"]:
         parts.append(f"<p>{'<br>'.join(escape(line) for line in change['note'].splitlines())} </p>")
     for kind, rows in change["groups"].items():
-        if rows:
-            items = "".join(
-                f"<li><p>{escape(layer or '(no name)')}{escape(f': {detail}' if detail else '')} </p></li>"
-                for layer, detail in rows
-            )
-            parts.append(f"<p><strong>{CHANGE_HEADINGS[kind]}</strong> </p><ul>{items}</ul>")
+        items = "".join(
+            f"<li><p>{escape(layer or '(no name)')}{escape(f': {detail}' if detail else '')} </p></li>"
+            for layer, detail in rows
+        )
+        parts.append(f"<p><strong>{CHANGE_HEADINGS[kind]}</strong> </p><ul>{items}</ul>")
     if change["more"]:
         parts.append(f"<p>and {change['more']} more </p>")
     parts.append(f'<p><a href="{escape(change["url"])}" target="_blank">See the changes in Layerly</a></p>')

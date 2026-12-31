@@ -823,6 +823,7 @@ class TestTellAboutChanges:
         response = tell(
             note="The price is new.\nPlease check the button.",
             changes=[
+                {"kind": "other", "layer": "Canvas", "detail": "80 × 20 → 100 × 20"},
                 {"kind": "text", "layer": "Shop / Price", "detail": "“100” → “120”"},
                 {"kind": "picture", "layer": "Shop / Buy", "detail": ""},
                 {"kind": "text", "layer": "Shop / Title", "detail": ""},
@@ -846,9 +847,10 @@ class TestTellAboutChanges:
             f'<p><mention-component id="{mention["id"]}" entity_identifier="{lan.id}" entity_name="user_mention">'
             f"</mention-component> {minh.display_name} changed <strong>shop.psd</strong> (version 3 → 5) </p>"
             "<p>The price is new.<br>Please check the button. </p>"
-            "<p><strong>Pictures changed</strong> </p><ul><li><p>Shop / Buy </p></li></ul>"
+            "<p><strong>File</strong> </p><ul><li><p>Canvas: 80 × 20 → 100 × 20 </p></li></ul>"
             "<p><strong>Text changed</strong> </p>"
             "<ul><li><p>Shop / Price: “100” → “120” </p></li><li><p>Shop / Title </p></li></ul>"
+            "<p><strong>Pictures changed</strong> </p><ul><li><p>Shop / Buy </p></li></ul>"
             "<p>and 7 more </p>"
             '<p><a href="https://layerly.example.test/p/k7?from=3&amp;to=5" target="_blank" '
             'rel="noopener noreferrer">See the changes in Layerly</a></p>'
