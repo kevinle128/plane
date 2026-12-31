@@ -15,11 +15,13 @@ its dispatch timestamps empty and a beat task sends what is missing.
 import json
 import logging
 from datetime import timedelta
+from urllib.parse import urlparse
 
 # Django imports
 from django.conf import settings
+from django.contrib.auth.hashers import make_password
 from django.core.serializers.json import DjangoJSONEncoder
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -30,13 +32,14 @@ from plane.bgtasks.webhook_task import model_activity
 from plane.db.models import (
     MergeRequestState,
     State,
+    User,
     WorkItemAutoStateChange,
     WorkItemMergeRequest,
     WorkItemAutoStateReason,
     WorkspaceAutomationSetting,
 )
+from plane.db.models.user import BotTypeEnum
 from plane.db.models.state import StateGroup
-from plane.extensions.common import workspace_bot
 
 logger = logging.getLogger("plane.extensions.auto_state")
 
@@ -64,8 +67,34 @@ def target_state(project_id, group=StateGroup.STARTED.value):
 
 
 def automation_bot(workspace):
-    """The "Plane" user that is the actor of automatic changes."""
-    return workspace_bot(workspace, "automation", "Plane")
+    """The "Plane" user that is the actor of automatic changes; created on first use.
+
+    It has no workspace membership. The unique username makes a concurrent
+    create fail; the loser reads the winner's row.
+    """
+    username = f"automation_bot_{workspace.id}"
+    bot = User.objects.filter(username=username).first()
+    if bot is not None:
+        return bot
+    host = urlparse(settings.WEB_URL or "").hostname or "plane.local"
+    try:
+        with transaction.atomic():
+            bot, _ = User.objects.get_or_create(
+                username=username,
+                defaults={
+                    "email": f"{username}@{host}",
+                    "display_name": "Plane",
+                    "first_name": "Plane",
+                    "last_name": "",
+                    "is_bot": True,
+                    "bot_type": BotTypeEnum.AUTOMATION,
+                    "password": make_password(None),
+                    "is_password_autoset": True,
+                },
+            )
+    except IntegrityError:
+        bot = User.objects.get(username=username)
+    return bot
 
 
 def _change_state(workspace, issue, target, reason, session=None):
