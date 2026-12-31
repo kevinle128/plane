@@ -20,7 +20,8 @@ from plane.api.rate_limit import ApiKeyRateThrottle
 from plane.api.views.base import BaseAPIView
 from plane.api.views.issue import visible_issue_q
 from plane.app.permissions import ROLE
-from plane.db.models import Issue, Project, ProjectMember, WorkItemLayerlyLink
+from plane.db.models import Issue, Project, ProjectMember, StateGroup, WorkItemLayerlyLink
+from plane.db.models.issue import IssueRelationChoices
 from plane.extensions import layerly
 from plane.extensions.common import ExtensionError
 from plane.utils.host import base_host
@@ -113,6 +114,42 @@ def _linked_task(request, link_id):
     return issue
 
 
+def _developer_task(request, linked, task_id=None):
+    """The task where the work with a linked file is done.
+
+    A file is often linked to the task of its design, which blocks the task of the developer. That one counts then.
+    A linked task in progress is itself the developer's when the tasks it blocks, such as a test, wait for it.
+    ``task_id`` names one of these tasks, so that a comment goes where the person was told it would go.
+    """
+    blocked = Issue.issue_objects.filter(
+        workspace=request.auth,
+        project__deleted_at__isnull=True,
+        issue_relation__related_issue=linked,
+        issue_relation__relation_type=IssueRelationChoices.BLOCKED_BY,
+        issue_relation__deleted_at__isnull=True,
+    ).exclude(state__group=StateGroup.CANCELLED.value)
+    blocked = _visible(blocked, request.user).select_related("project", "state", "workspace", "created_by")
+    if task_id is not None:
+        found = linked if str(linked.pk) == task_id else blocked.filter(pk=task_id).first()
+        if found is None:
+            raise ExtensionError("not_found", 404)
+        return found
+    if linked.state and linked.state.group == StateGroup.STARTED.value:
+        blocked = blocked.filter(state__group=StateGroup.STARTED.value)
+
+    def rank(issue):
+        group = issue.state.group if issue.state else None
+        started_at, _ = layerly.started(issue)
+        return (
+            group == StateGroup.STARTED.value,
+            group == StateGroup.COMPLETED.value,
+            started_at.timestamp() if started_at else 0,
+            issue.created_at,
+        )
+
+    return max(blocked, key=rank, default=linked)
+
+
 def _person(user):
     return {"id": str(user.id), "name": user.display_name}
 
@@ -168,7 +205,7 @@ class LayerlyTaskLinksEndpoint(LayerlyAPIView):
 
 class LayerlyLinkEndpoint(LayerlyAPIView):
     def get(self, request, link_id):
-        issue = _linked_task(request, link_id)
+        issue = _developer_task(request, _linked_task(request, link_id))
         started_at, started_by = layerly.started(issue)
         return Response(
             {
@@ -206,8 +243,9 @@ class LayerlyLinkEndpoint(LayerlyAPIView):
 
 class LayerlyLinkChangesEndpoint(LayerlyAPIView):
     def post(self, request, link_id):
-        issue = _linked_task(request, link_id)
+        linked = _linked_task(request, link_id)
         change = layerly.change_fields(request.data)
+        issue = _developer_task(request, linked, change["task_id"])
         comment, created = layerly.save_change(issue, request.user, change, base_host(request=request, is_app=True))
         return Response(
             {

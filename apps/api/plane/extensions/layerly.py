@@ -301,10 +301,11 @@ def change_fields(body):
     """The checked and cleaned fields of a request that tells about changes. Nothing is escaped yet."""
     if not isinstance(body, dict):
         raise ExtensionError("invalid_request")
-    change_id, url, note, changes = (body.get(field) for field in ("id", "url", "note", "changes"))
+    change_id, url, note, changes, task_id = (body.get(field) for field in ("id", "url", "note", "changes", "taskId"))
     numbers = [body.get(field) for field in ("fromVersion", "toVersion", "more")]
     try:
         change_id = str(uuid.UUID(change_id))
+        task_id = None if task_id is None else str(uuid.UUID(task_id))
     except (AttributeError, TypeError, ValueError):
         raise ExtensionError("invalid_request") from None
     if (
@@ -330,6 +331,7 @@ def change_fields(body):
         raise ExtensionError("invalid_request")
     return {
         "id": change_id,
+        "task_id": task_id,
         "url": url,
         "name": name,
         "from": numbers[0],

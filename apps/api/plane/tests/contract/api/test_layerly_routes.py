@@ -28,6 +28,7 @@ from plane.db.models import (
     IssueActivity,
     IssueAssignee,
     IssueComment,
+    IssueRelation,
     IssueSubscriber,
     Notification,
     Project,
@@ -1102,3 +1103,110 @@ class TestLimit:
 
         assert response.status_code == 429 and int(response["Retry-After"]) > 0
         assert response.json() == {"error_code": 5900, "error_message": "RATE_LIMIT_EXCEEDED"}
+
+
+class TestDeveloperTask:
+    """A file linked to the task of its design is worked with in the task that this one blocks."""
+
+    @pytest.fixture
+    def blocks(self, board):
+        def make(task, **fields):
+            blocked = make_issue(board, name="Build the shop screen")
+            IssueRelation.objects.create(
+                issue=blocked, related_issue=task, relation_type="blocked_by", project=board.project, **fields
+            )
+            return blocked
+
+        return make
+
+    @pytest.fixture
+    def shown(self, key, link_id):
+        return lambda by="Minh": Api(key, by).get(f"links/{link_id}/").json()["task"]
+
+    def test_the_comment_goes_to_the_developer(self, shown, tell, blocks, board, task, minh, lan):
+        assign(task, minh)
+        move(task, board.done, minh, 1)
+        building = blocks(task)
+        assign(building, lan)
+        move(building, board.in_progress, lan, 2)
+
+        answer = shown()
+        assert (answer["id"], answer["name"], answer["stateGroup"]) == (
+            str(building.id),
+            "Build the shop screen",
+            "started",
+        )
+        assert answer["startedBy"] == who(lan) and answer["assignees"] == [who(lan)]
+
+        response = tell()
+        assert response.json()["mentioned"] == [who(lan)]
+        assert f"-{building.sequence_id}/#comment-" in response.json()["url"]
+        assert (len(comments(building)), comments(task)) == (1, [])
+
+    def test_nobody_has_started_it(self, shown, blocks, board, task, minh):
+        move(task, board.done, minh, 1)
+        building = blocks(task)
+
+        answer = shown()
+        assert (answer["id"], answer["startedAt"]) == (str(building.id), None)
+
+    def test_which_one_of_several(self, shown, blocks, board, task, lan):
+        waiting, first, second = blocks(task), blocks(task), blocks(task)
+        assert shown()["id"] == str(second.id)
+        move(first, board.done, lan, 1)
+        assert shown()["id"] == str(first.id)
+        move(waiting, board.in_progress, lan, 2)
+        assert shown()["id"] == str(waiting.id)
+        move(second, board.in_progress, lan, 3)
+        assert shown()["id"] == str(second.id)
+
+    def test_the_linked_task_is_in_progress(self, shown, blocks, board, task, minh, lan):
+        move(task, board.in_progress, minh, 1)
+        waiting = blocks(task)
+        assert shown()["id"] == str(task.id)
+        move(waiting, board.in_progress, lan, 2)
+        assert shown()["id"] == str(waiting.id)
+
+    def test_tasks_that_do_not_count(self, shown, blocks, workspace, board, task, minh):
+        cancelled, gone, unrelated = blocks(task), blocks(task), blocks(task)
+        Issue.objects.filter(pk=cancelled.pk).update(state=board.cancelled)
+        archive(gone)
+        IssueRelation.objects.filter(issue=unrelated).delete()
+        blocker = make_issue(board)
+        IssueRelation.objects.create(
+            issue=task, related_issue=blocker, relation_type="blocked_by", project=board.project
+        )
+        other = make_issue(board)
+        IssueRelation.objects.create(issue=other, related_issue=task, relation_type="relates_to", project=board.project)
+        assert shown()["id"] == str(task.id)
+
+        hidden = make_issue(make_board(workspace, person(workspace, "Else"), "EL"))
+        IssueRelation.objects.create(
+            issue=hidden, related_issue=task, relation_type="blocked_by", project=hidden.project
+        )
+        assert shown()["id"] == str(task.id)
+
+    def test_a_task_in_a_deleted_project_does_not_count(self, shown, tell, workspace, board, task, minh, lan):
+        other = make_board(workspace, person(workspace, "Else"), "EL")
+        join(other.project, minh)
+        building = make_issue(other)
+        IssueRelation.objects.create(
+            issue=building, related_issue=task, relation_type="blocked_by", project=other.project
+        )
+        move(building, other.in_progress, lan, 1)
+        assert shown()["id"] == str(building.id)
+
+        Project.objects.filter(pk=other.project.pk).update(deleted_at=timezone.now())
+        assert shown()["id"] == str(task.id)
+        error(tell(taskId=str(building.id)), 404, "not_found")
+
+    def test_the_task_that_the_request_names(self, tell, blocks, board, task, lan):
+        first, second = blocks(task), blocks(task)
+        move(second, board.in_progress, lan, 1)
+
+        assert tell(taskId=str(first.id)).status_code == 201
+        assert tell(taskId=str(task.id)).status_code == 201
+        assert [len(comments(issue)) for issue in (task, first, second)] == [1, 1, 0]
+        error(tell(taskId=str(make_issue(board).id)), 404, "not_found")
+        for wrong in ("x", 1, ""):
+            error(tell(taskId=wrong), 400, "invalid_request")
